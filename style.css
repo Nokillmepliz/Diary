@@ -447,6 +447,147 @@ p {
 .portion-summary .macros {
   margin: 1rem 0 0;
 }
+.nutrition {
+  container-type: inline-size;
+}
+.nutrition .repeat-trigger + button {
+  margin-left: 0;
+}
+@container (max-width: 43rem) {
+  .nutrition h2 {
+    flex-wrap: wrap;
+  }
+  .nutrition .repeat-trigger {
+    order: 1;
+    width: 100%;
+  }
+  .nutrition .repeat-trigger + button {
+    margin-left: auto;
+  }
+}
+.repeat-food form {
+  width: min(80rem, 94vw);
+  gap: 1.4rem;
+}
+.repeat-food h2,
+.repeat-food h3,
+.repeat-food p,
+.repeat-food .macros {
+  margin: 0;
+}
+.repeat-food h3 {
+  font: normal 2rem Georgia;
+}
+#repeat-destination {
+  margin-top: -0.8rem;
+}
+.repeat-body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0.4rem;
+}
+.repeat-source,
+.repeat-selection {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.repeat-selection {
+  border-left: 1px solid #e6e7dc;
+  padding-left: 2rem;
+}
+.repeat-toolbar,
+.repeat-actions,
+.repeat-totals,
+.repeat-selection h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+.repeat-source > .repeat-toolbar,
+.repeat-selection h3 {
+  min-height: 4rem;
+  margin-bottom: 0.8rem;
+}
+.repeat-source input[type="date"] {
+  max-width: 100%;
+}
+.repeat-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 1rem;
+  align-items: center;
+  cursor: pointer;
+  border-top: 1px solid #e6e7dc;
+  padding: 1.2rem 0.6rem;
+}
+.repeat-option:hover,
+.repeat-option:has(:checked) {
+  background: #f0f6ee;
+}
+.repeat-option input {
+  accent-color: #32634f;
+  width: 2rem;
+  height: 2rem;
+  margin: 0;
+}
+.repeat-option span small {
+  display: block;
+  margin-top: 0.3rem;
+}
+.repeat-copy {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0.6rem 0 1.2rem;
+  border-top: 1px solid #e6e7dc;
+}
+.repeat-copy .repeat-toolbar button {
+  background: transparent;
+  padding: 0.7rem;
+}
+.repeat-totals,
+.repeat-actions {
+  flex: none;
+}
+.repeat-totals {
+  border-top: 1px solid #e6e7dc;
+  padding-top: 1.2rem;
+}
+.repeat-totals .macros {
+  gap: 1.6rem;
+}
+.repeat-actions button {
+  padding: 1.2rem 1.6rem;
+}
+.repeat-actions .primary {
+  flex: 1;
+}
+@media (max-width: 760px) {
+  .repeat-food form {
+    width: min(50rem, 96vw);
+    gap: 1rem;
+  }
+  .repeat-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.6rem;
+  }
+  .repeat-selection {
+    border-left: none;
+    padding-left: 0;
+  }
+  .repeat-totals .macros {
+    width: 100%;
+    gap: 0.5rem;
+  }
+  .repeat-actions button {
+    padding-inline: 0.8rem;
+  }
+}
 .shade {
   position: fixed;
   inset: 0;

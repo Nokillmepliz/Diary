@@ -15,8 +15,10 @@ import {
   Scale,
   Check,
   Activity,
+  History,
 } from "lucide-react";
-import { total, type Item } from "./food";
+import { newFoodEntry, total, type Item } from "./food";
+import { RepeatFood } from "./RepeatFood";
 import {
   catalog, changeCount, configurePortion, editFood, editNutrition,
   foodParts, instrumentalKeys, matchingKeys, productKey, saveFood, upsertProduct,
@@ -159,6 +161,9 @@ function App() {
         : [...completed, name],
     });
   }
+  function appendFood(portions: Item[], products = b.products) {
+    update({ food: d.food.concat(portions.map(newFoodEntry)) }, b.names, products);
+  }
   function saveProduct(card: Product) {
     const products = upsertProduct(b.products, card);
     save({ ...b, products });
@@ -287,7 +292,10 @@ function App() {
       <div className="grid">
         <section className="nutrition">
           <h2>
-            <Utensils /> Питание{" "}
+            <Utensils /> Питание
+            <button className="repeat-trigger" aria-haspopup="dialog" onClick={() => show("repeat")}>
+              <History /> Повторить еду
+            </button>
             <button
               className="primary"
               onClick={() => {
@@ -387,7 +395,9 @@ function App() {
           })}
         />
       )}
-      {product !== undefined ? (
+      {modal === "repeat" ? (
+        <RepeatFood destination={date} days={b.days} onConfirm={appendFood} onClose={() => show("")} />
+      ) : product !== undefined ? (
         <div className="shade">
           <ProductCard product={product} products={b.products}
             onClose={() => configure(undefined)} onSave={saveProduct} />
@@ -413,7 +423,7 @@ function App() {
                 if (!items.length || items.some((item) => item.mode === "pending" ||
                   (item.unit === "pieces" && !item.pieceWeight))) return;
                 const { food, products } = saveFood(items, b.products);
-                update({ food: d.food.concat(food) }, b.names, products);
+                appendFood(food, products);
               } else {
                 let x = data.exercise.trim();
                 if (!x || d.names.includes(x)) return;

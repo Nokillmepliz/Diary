@@ -38,6 +38,7 @@ const foods: [string, number, number, number, number, number, number?][] = [
   ["котлет", 100, 230, 16, 15, 8],
 ];
 export type Item = {
+  id?: string;
   original?: string;
   estimated?: boolean;
   name: string;
@@ -46,6 +47,10 @@ export type Item = {
   pieceWeight?: number;
   v: number[];
 };
+export function newFoodEntry(item: Item): Item {
+  return { ...item, id: crypto.randomUUID(), v: [...item.v] };
+}
+
 export const foodSeparator = /(?<!\d),|,(?!\d)|[;+\n]/;
 const quantity = /(\d+(?:[.,]\d+)?)\s*(килограмм[а-я]*|кг|грамм[а-я]*|гр?|мл|миллилитр[а-я]*|литр[а-я]*|л)(?![а-яё])/i;
 

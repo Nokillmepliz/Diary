@@ -206,6 +206,26 @@ export function Macros({ values }: { values: number[] }) {
   );
 }
 
+export function validPortion(portion: Item) {
+  return Number.isFinite(portion.g) && (portion.pieces == null
+    ? portion.g >= 0.1
+    : Number.isInteger(portion.pieces) && portion.pieces > 0 && portion.g > 0);
+}
+
+export function EditablePortion({ item, portion, onChange }: {
+  item: Item;
+  portion: Item;
+  onChange: (portion: Item) => void;
+}) {
+  const pieceWeight = item.pieceWeight ?? (item.pieces ? item.g / item.pieces : 0);
+  return (
+    <FoodPortion item={portion}
+      onCount={(count) => onChange(countPortion(item, count, pieceWeight))}
+      onGrams={(g) => onChange({ ...item, g, estimated: false })}
+    />
+  );
+}
+
 export function PortionEditor({ item, onSave, onClose }: {
   item: Item;
   onSave: (portion: Item) => void;
@@ -215,10 +235,7 @@ export function PortionEditor({ item, onSave, onClose }: {
   React.useEffect(() => { dialog.current?.showModal(); }, []);
   // Запись хранит свою порцию и КБЖУ, даже если справочник с тех пор изменился.
   const [portion, setPortion] = state(item);
-  const pieceWeight = item.pieceWeight ?? (item.pieces ? item.g / item.pieces : 0);
-  const valid = Number.isFinite(portion.g) && (portion.pieces == null
-    ? portion.g >= 0.1
-    : Number.isInteger(portion.pieces) && portion.pieces > 0 && portion.g > 0);
+  const valid = validPortion(portion);
   const [kcal, ...macros] = total([portion]);
   return (
     <dialog className="portion-editor" ref={dialog} onClose={onClose} aria-labelledby="portion-heading">
@@ -230,10 +247,7 @@ export function PortionEditor({ item, onSave, onClose }: {
           </button>
         </h2>
         <div className="food-portion">
-          <FoodPortion item={portion}
-            onCount={(count) => setPortion(countPortion(item, count, pieceWeight))}
-            onGrams={(g) => setPortion({ ...item, g, estimated: false })}
-          />
+          <EditablePortion item={item} portion={portion} onChange={setPortion} />
         </div>
         <div className="portion-summary" aria-live="polite">
           {valid ? (
