@@ -16,11 +16,14 @@ test.beforeEach(async ({ page }) => {
 
 test("Утренний вес по датам и после перезагрузки", async ({ page }, info) => {
   const date = page.locator('input[type="date"]');
-  const arrows = page.locator(".hero .row").first().getByRole("button");
+  const arrows = page.locator(".hero-date .row").first().getByRole("button");
   const back = arrows.first();
   const forward = arrows.last();
-  const weight = page.getByLabel(/Старт 130 · Цель 100/);
-  const bar = page.getByRole("progressbar", { name: "Прогресс к цели по весу" });
+  const hero = page.locator(".hero");
+  const weight = hero.getByLabel(/Старт 130 · Цель 100/);
+  const bar = hero.getByRole("progressbar", { name: "Прогресс к цели по весу" });
+  await expect(hero.getByRole("heading", { name: "Утренний вес" })).toBeVisible();
+  await expect(page.locator(".grid input[inputmode=decimal]")).toHaveCount(0);
 
   async function checkStart() {
     await expect(date).toHaveValue("2026-12-18");
@@ -49,6 +52,7 @@ test("Утренний вес по датам и после перезагруз
   await weight.pressSequentially("127,5");
   await weight.blur();
   await checkToday();
+  expect((await hero.boundingBox()).height).toBeLessThanOrEqual(136);
 
   await back.click();
   await expect(date).toHaveValue("2026-12-19");

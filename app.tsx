@@ -148,40 +148,63 @@ function App() {
             d="M350 50q8 -1 12 6q3 -8 12 -9M389 34q6 0 9 5q3 -7 9 -7"
           />
         </svg>
-        <div className="row">
-          <button disabled={date <= b.start} onClick={() => shift(-1)}>
-            <ChevronLeft />
-          </button>
-          <h1>
-            День {1 + (Date.parse(date) - Date.parse(b.start)) / 86400000}
-          </h1>
-          <button disabled={date >= today()} onClick={() => shift(1)}>
-            <ChevronRight />
-          </button>
+        <div className="hero-date">
+          <div className="row">
+            <button disabled={date <= b.start} onClick={() => shift(-1)}>
+              <ChevronLeft />
+            </button>
+            <h1>
+              День {1 + (Date.parse(date) - Date.parse(b.start)) / 86400000}
+            </h1>
+            <button disabled={date >= today()} onClick={() => shift(1)}>
+              <ChevronRight />
+            </button>
+          </div>
+          <div className="row">
+            <label className="date">
+              <CalendarDays />
+              {new Date(date + "T12:00").toLocaleDateString("ru", {
+                weekday: "long",
+                day: "numeric",
+                month: "long",
+                year: "numeric",
+              })}
+              <input
+                type="date"
+                min={b.start}
+                max={today()}
+                value={date}
+                onChange={(e) => {
+                  let v = e.target.value;
+                  if (v >= b.start && v <= today()) go(v);
+                }}
+              />
+            </label>
+            {date !== today() && (
+              <button onClick={() => go(today())}>Сегодня</button>
+            )}
+          </div>
         </div>
-        <div className="row">
-          <label className="date">
-            <CalendarDays />
-            {new Date(date + "T12:00").toLocaleDateString("ru", {
-              weekday: "long",
-              day: "numeric",
-              month: "long",
-              year: "numeric",
-            })}
-            <input
-              type="date"
-              min={b.start}
-              max={today()}
-              value={date}
-              onChange={(e) => {
-                let v = e.target.value;
-                if (v >= b.start && v <= today()) go(v);
-              }}
+        <div className="hero-weight">
+          <label className="weight-entry">
+            <span className="weight-title" role="heading" aria-level={2}>
+              <Scale /> Утренний вес
+            </span>
+            <span className="weight-target">
+              Старт {b.initial.replace(".", ",")} · Цель {b.target.replace(".", ",")} кг
+            </span>
+            <WeightInput
+              key={date}
+              value={d.weight}
+              onSave={(weight) => update({ weight })}
             />
+            <span className="weight-unit">кг</span>
           </label>
-          {date !== today() && (
-            <button onClick={() => go(today())}>Сегодня</button>
-          )}
+          <WeightProgress
+            start={b.initial}
+            goal={b.target}
+            weight={d.weight}
+          />
         </div>
       </section>
       <div className="grid">
@@ -270,25 +293,6 @@ function App() {
           </section>
         </div>
         <div className="right">
-          <section>
-            <h2>
-              <Scale /> Утренний вес
-            </h2>
-            <label className="row">
-              Старт {b.initial.replace(".", ",")} · Цель {b.target.replace(".", ",")} кг
-              <WeightInput
-                key={date}
-                value={d.weight}
-                onSave={(weight) => update({ weight })}
-              />
-              кг
-            </label>
-            <WeightProgress
-              start={b.initial}
-              goal={b.target}
-              weight={d.weight}
-            />
-          </section>
           <section className="notes">
             <h2>
               <Feather /> Мои заметки
