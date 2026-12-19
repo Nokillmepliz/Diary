@@ -48,6 +48,36 @@ type Book = {
   names: string[];
   days: Record<string, Day>;
 };
+
+function StartDateField({ start, earliest }: { start: string; earliest: string }) {
+  const [value, setValue] = state(start);
+  const max = today();
+  const future = value > max;
+  return (
+    <div className="start-date">
+      <label className="line">
+        Дата начала ведения дневника
+        <input
+          type="date"
+          name="start"
+          required
+          max={max}
+          defaultValue={start}
+          aria-describedby="start-hint"
+          onChange={(e) => setValue(e.currentTarget.value)}
+        />
+      </label>
+      <small id="start-hint" aria-live="polite">
+        {future
+          ? "Выберите сегодняшнюю или более раннюю дату."
+          : value > earliest
+            ? "Более ранние записи останутся доступны в календаре с пометкой «До старта»."
+            : "Выбранная дата станет первым днём дневника."}
+      </small>
+    </div>
+  );
+}
+
 function App() {
   const [book, set] = state<Book>(() => {
       try {
@@ -82,6 +112,9 @@ function App() {
       kcal: "",
       goal: "",
     } as Book);
+  // Дата старта задаёт нумерацию, но не закрывает доступ к сохранённым дням.
+  const earliest = Object.keys(b.days).reduce((min, day) => day < min ? day : min, today());
+  const firstDate = b.start < earliest ? b.start : earliest;
   const d: Day = b.days[date] || {
     food: [],
     note: "",
@@ -164,13 +197,13 @@ function App() {
         </svg>
         <div className="hero-date">
           <div className="row">
-            <button disabled={date <= b.start} onClick={() => shift(-1)}>
+            <button aria-label="Предыдущий день" disabled={date <= firstDate} onClick={() => shift(-1)}>
               <ChevronLeft />
             </button>
             <h1>
-              День {1 + (Date.parse(date) - Date.parse(b.start)) / 86400000}
+              {date < b.start ? "До старта" : "День " + (1 + (Date.parse(date) - Date.parse(b.start)) / 86400000)}
             </h1>
-            <button disabled={date >= today()} onClick={() => shift(1)}>
+            <button aria-label="Следующий день" disabled={date >= today()} onClick={() => shift(1)}>
               <ChevronRight />
             </button>
           </div>
@@ -185,12 +218,12 @@ function App() {
               })}
               <input
                 type="date"
-                min={b.start}
+                min={firstDate}
                 max={today()}
                 value={date}
                 onChange={(e) => {
                   let v = e.target.value;
-                  if (v >= b.start && v <= today()) go(v);
+                  if (v >= firstDate && v <= today()) go(v);
                 }}
               />
             </label>
@@ -337,11 +370,13 @@ function App() {
                 new FormData(e.currentTarget),
               ) as Record<string, string>;
               if (settings) {
+                if (!data.start || data.start > today()) return;
                 for (const name of ["initial", "target"])
                   data[name] = normalizeWeight(data[name]);
-                const next = { ...b, ...data, start: b.start, days: b.days };
-                if (!book) next.days[date] = { ...d, weight: data.initial };
-                save(next);
+                const days = book ? b.days : { [data.start]: { ...d, weight: data.initial } };
+                save({ ...b, ...data, days });
+                // За пределами нового диапазона может оказаться только пустой день.
+                if (date < data.start && date < earliest) go(data.start);
               } else if (modal === "food") {
                 if (!items.length || items.some((item) => item.mode === "pending" ||
                   (item.unit === "pieces" && !item.pieceWeight))) return;
@@ -372,6 +407,7 @@ function App() {
             </h2>
             {settings ? (
               <>
+                <StartDateField start={b.start} earliest={earliest} />
                 {(["initial", "target", "kcal", "goal"] as const).map(
                   (name, i) => (
                     <label className="line" key={name}>

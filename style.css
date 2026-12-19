@@ -409,6 +409,21 @@ form .line {
   border: 0;
   padding: 0.4rem 0;
 }
+.start-date input {
+  flex: none;
+}
+.start-date small {
+  display: block;
+  margin: 0.3rem 0 0.6rem;
+}
+@media (max-width: 430px) {
+  .start-date .line {
+    display: grid;
+  }
+  .start-date input {
+    width: 100%;
+  }
+}
 .product-name,
 .unit-fields,
 .food-portion {
