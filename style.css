@@ -213,25 +213,18 @@ h2 svg {
 }
 .grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 2rem;
 }
-.grid > div,
-.notes,
-form {
-  display: flex;
-  flex-direction: column;
-  gap: 1.8rem;
-}
 .notes {
-  flex: 1 0 auto;
-  min-height: 362px;
-  gap: 0;
+  grid-column: 1 / -1;
 }
 .notes textarea {
+  display: block;
   width: 100%;
   min-width: 0;
-  flex: 1 0 auto;
+  min-height: 4lh;
   field-sizing: content;
   overflow-wrap: anywhere;
   line-height: 3.4rem;
@@ -369,6 +362,8 @@ p {
   place-items: center;
 }
 form {
+  display: flex;
+  flex-direction: column;
   width: min(44rem, 94vw);
   max-height: 92vh;
   overflow: auto;
@@ -388,10 +383,16 @@ form h2 {
 }
 @media (min-width: 851px) and (max-width: 1130px) {
   .hero > svg {
-    mask-image: linear-gradient(to right, transparent 35%, #0002 75%, #000 100%);
+    mask-image: linear-gradient(to right, transparent 25%, #0002 72%, #000 100%);
   }
   .hero-weight {
     padding-left: 1.6rem;
+  }
+}
+@media (min-width: 851px) and (max-width: 979px) {
+  .hero > svg {
+    opacity: 0.18;
+    mask-image: none;
   }
 }
 @media (max-width: 850px) {
@@ -404,9 +405,6 @@ form h2 {
   }
   .grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .notes {
-    min-height: 341px;
   }
   main {
     padding: 0 12px 24px;

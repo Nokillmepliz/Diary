@@ -208,102 +208,99 @@ function App() {
         </div>
       </section>
       <div className="grid">
-        <div>
-          <section>
-            <h2>
-              <Utensils /> Питание{" "}
-              <button
-                className="primary"
-                onClick={() => {
-                  list([]);
-                  show("food");
-                }}
-              >
-                <Plus /> Добавить
-              </button>
-            </h2>
-            <div className="row">
-              <b>≈ {k} ккал</b>
-              <small>из {b.kcal}</small>
-              <span className="end">
-                {left >= 0 ? "Осталось " : "Сверх цели "}
-                {Math.abs(left)} ккал
+        <section className="nutrition">
+          <h2>
+            <Utensils /> Питание{" "}
+            <button
+              className="primary"
+              onClick={() => {
+                list([]);
+                show("food");
+              }}
+            >
+              <Plus /> Добавить
+            </button>
+          </h2>
+          <div className="row">
+            <b>≈ {k} ккал</b>
+            <small>из {b.kcal}</small>
+            <span className="end">
+              {left >= 0 ? "Осталось " : "Сверх цели "}
+              {Math.abs(left)} ккал
+            </span>
+          </div>
+          <progress max={+b.kcal || 1} value={k} />
+          <div className="macros">
+            {["Белки", "Жиры", "Углеводы"].map((x, i) => (
+              <span key={x}>
+                {x} <b>{[p, f, c][i]} г</b>
               </span>
-            </div>
-            <progress max={+b.kcal || 1} value={k} />
-            <div className="macros">
-              {["Белки", "Жиры", "Углеводы"].map((x, i) => (
-                <span key={x}>
-                  {x} <b>{[p, f, c][i]} г</b>
-                </span>
-              ))}
-            </div>
-            {!d.food.length && <p>Здесь появятся продукты и порции за день.</p>}
-            {d.food.map((a, i) => (
-              <div className="line" key={i}>
-                <span title={a.original}>{a.name}</span>
-                <small>
-                  {a.estimated ? "≈ " : ""}
-                  {a.g} г
-                </small>
-                <span className="end">{total([a])[0]} ккал</span>
-                <button
-                  aria-label="Убрать"
-                  onClick={() =>
-                    update({ food: d.food.filter((_, j) => i !== j) })
-                  }
-                >
-                  <X />
-                </button>
-              </div>
             ))}
-            {k > 400 && c * 4 > k * 0.65 && p * 4 < k * 0.12 && (
-              <p>Хочется добавить белка? Можно взять творог или яйцо.</p>
-            )}
-          </section>
-          <section>
-            <h2>
-              <Activity /> Активность
-              <button onClick={() => show("exercise")}>
-                <Plus /> Упражнение
-              </button>
-            </h2>
-            <label className="line">
-              <Footprints /> Шаги
-              <input
-                type="number"
-                placeholder="—"
-                min="0"
-                value={d.steps}
-                onChange={(e) =>
-                  e.target.validity.valid && update({ steps: e.target.value })
+          </div>
+          {!d.food.length && <p>Здесь появятся продукты и порции за день.</p>}
+          {d.food.map((a, i) => (
+            <div className="line" key={i}>
+              <span title={a.original}>{a.name}</span>
+              <small>
+                {a.estimated ? "≈ " : ""}
+                {a.g} г
+              </small>
+              <span className="end">{total([a])[0]} ккал</span>
+              <button
+                aria-label="Убрать"
+                onClick={() =>
+                  update({ food: d.food.filter((_, j) => i !== j) })
                 }
-              />
-              {b.goal && " из " + b.goal}
-            </label>
-            <ExerciseList
-              key={date}
-              names={d.names}
-              reps={d.reps}
-              onNames={updateExercises}
-              onReps={(name, value) =>
-                update({ reps: { ...d.reps, [name]: value } })
+              >
+                <X />
+              </button>
+            </div>
+          ))}
+          {k > 400 && c * 4 > k * 0.65 && p * 4 < k * 0.12 && (
+            <p>Хочется добавить белка? Можно взять творог или яйцо.</p>
+          )}
+        </section>
+        <section className="activity">
+          <h2>
+            <Activity /> Активность
+            <button onClick={() => show("exercise")}>
+              <Plus /> Упражнение
+            </button>
+          </h2>
+          <label className="line">
+            <Footprints /> Шаги
+            <input
+              type="number"
+              placeholder="—"
+              min="0"
+              value={d.steps}
+              onChange={(e) =>
+                e.target.validity.valid && update({ steps: e.target.value })
               }
             />
-          </section>
-        </div>
-        <div className="right">
-          <section className="notes">
-            <h2>
-              <Feather /> Мои заметки
-            </h2>
-            <textarea
-              placeholder="Что запомнилось сегодня?"
-              value={d.note}
-              onChange={(e) => update({ note: e.target.value })}
-            />
-          </section>
-        </div>
+            {b.goal && " из " + b.goal}
+          </label>
+          <ExerciseList
+            key={date}
+            names={d.names}
+            reps={d.reps}
+            onNames={updateExercises}
+            onReps={(name, value) =>
+              update({ reps: { ...d.reps, [name]: value } })
+            }
+          />
+        </section>
+        <section className="notes">
+          <h2>
+            <Feather /> Мои заметки
+          </h2>
+          <textarea
+            rows={4}
+            placeholder="Что запомнилось сегодня?"
+            value={d.note}
+            onChange={(e) => update({ note: e.target.value })}
+          />
+        </section>
       </div>
       <footer>Тихий день · v{version}</footer>
       {(modal || !book) && (

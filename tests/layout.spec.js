@@ -61,11 +61,37 @@ async function checkLayout(page, width) {
       icon: box("h2 svg").width,
       padding: px("section:not(.hero)", "paddingLeft"),
       button: px("h2 button", "paddingTop"),
-      stacked: box(".right").top >= box(".grid > div").bottom,
+      grid: box(".grid").toJSON(),
+      gap: px(".grid", "rowGap"),
+      hero: box(".hero").toJSON(),
+      date: box(".hero-date").toJSON(),
+      weight: box(".hero-weight").toJSON(),
+      food: box(".nutrition").toJSON(),
+      activity: box(".activity").toJSON(),
+      notes: box(".notes").toJSON(),
+      clipped: [...document.querySelectorAll(".grid > section, .hero")].some(
+        (el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1,
+      ),
     };
   });
   expect(sizes.overflow).toBeLessThanOrEqual(0);
-  expect(sizes.stacked).toBe(width <= 850);
+  expect(sizes.clipped).toBe(false);
+  const { grid, gap, hero, date, weight, food, activity, notes } = sizes;
+  expect(weight.bottom).toBeLessThanOrEqual(hero.bottom);
+  expect(food.top).toBeGreaterThanOrEqual(hero.bottom);
+  expect(Math.abs(food.width - activity.width)).toBeLessThan(1);
+  expect(notes.width).toBeCloseTo(grid.width, 0);
+  expect(notes.left).toBeCloseTo(grid.left, 0);
+  expect(notes.top - Math.max(food.bottom, activity.bottom)).toBeCloseTo(gap, 0);
+  if (width <= 850) {
+    expect(weight.top).toBeGreaterThanOrEqual(date.bottom);
+    expect(activity.top - food.bottom).toBeCloseTo(gap, 0);
+    expect(food.width).toBeCloseTo(grid.width, 0);
+  } else {
+    expect(weight.left).toBeGreaterThanOrEqual(date.right);
+    expect(food.top).toBeCloseTo(activity.top, 0);
+    expect(activity.left - food.right).toBeCloseTo(gap, 0);
+  }
   if (width < 1440) return;
   const scale = sizes.width / 1180;
   expect(scale).toBeGreaterThanOrEqual(1.15);
@@ -83,10 +109,9 @@ async function checkNotes(page) {
   await expect(field).toHaveCSS("background-image", /repeating-linear-gradient/);
   const layout = await field.evaluate((el) => {
     const notes = el.closest(".notes").getBoundingClientRect();
-    const left = document.querySelector(".grid > div:first-child section:last-child").getBoundingClientRect();
     return {
       height: notes.height,
-      extra: notes.bottom - left.bottom,
+      rows: el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight),
       clipped: el.scrollHeight - el.clientHeight,
       scroll: el.scrollTop,
     };
@@ -103,18 +128,19 @@ for (const screen of screens) {
       if (state === "filled") await fillDay(page);
       await checkLayout(page, screen.width);
       const notes = await checkNotes(page);
-      if (state === "empty") expect(notes.height).toBeCloseTo(362, 0);
-      else expect(Math.abs(notes.extra)).toBeLessThan(1);
+      if (state === "empty") expect(notes.rows).toBeCloseTo(4, 1);
       await page.screenshot({ path: info.outputPath(state + "-" + screen.width + ".png"), fullPage: true });
     }
   });
 }
 
-test("Перестроение колонок на узких экранах", async ({ page }) => {
+test("Перестроение колонок на узких экранах", async ({ page }, info) => {
   await fillDay(page);
-  for (const width of [1280, 851, 850, 390, 360]) {
+  for (const width of [1280, 1100, 960, 851, 850, 390, 360, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await checkLayout(page, width);
+    if (width === 390 || width === 851)
+      await page.screenshot({ path: info.outputPath("filled-" + width + ".png"), fullPage: true });
   }
 });
 
@@ -143,7 +169,7 @@ test("Заметки растут, сжимаются и восстанавли�
   const long = await checkNotes(page);
   await checkLayout(page, screens[0].width);
   expect(long.height).toBeGreaterThan(typed.height * 3);
-  expect(long.extra).toBeGreaterThan(0);
+  expect(long.rows).toBeCloseTo(44, 1);
 
   await date.fill("2026-12-18");
   await expect(field).toHaveValue("");
@@ -162,9 +188,56 @@ test("Заметки растут, сжимаются и восстанавли�
   await field.press("Control+a");
   await field.press("Backspace");
   await expect(field).toHaveValue("");
-  expect((await checkNotes(page)).height).toBeCloseTo(341, 0);
+  expect((await checkNotes(page)).rows).toBeCloseTo(4, 1);
   await page.setViewportSize(screens[0]);
   expect((await checkNotes(page)).height).toBe(empty.height);
   await page.reload();
   await expect(field).toHaveValue("");
+});
+
+test("Длинные списки растут независимо и сохраняются за выбранный день", async ({ page }) => {
+  const food = page.locator(".nutrition");
+  const activity = page.locator(".activity");
+  const field = page.locator(".notes textarea");
+  const height = async (card) => (await card.boundingBox()).height;
+  const initialActivity = await height(activity);
+  await page.getByRole("button", { name: "Добавить" }).click();
+  await page.getByRole("combobox").fill(Array(4).fill("Яблоко, Банан, Гречка").join(", "));
+  await page.getByRole("button", { name: "Сохранить" }).click();
+  await expect(food.locator(".line")).toHaveCount(12);
+  const foodHeight = await height(food);
+  expect(foodHeight).toBeGreaterThan(initialActivity);
+  expect(await height(activity)).toBe(initialActivity);
+  await checkLayout(page, 1280);
+
+  for (let i = 1; i <= 16; i++) {
+    const name = "Упражнение " + i;
+    await page.getByRole("button", { name: "Упражнение", exact: true }).click();
+    await page.getByPlaceholder("Например, приседания").fill(name);
+    await page.getByRole("button", { name: "Сохранить" }).click();
+    await page.getByLabel(name, { exact: true }).fill(String(i));
+  }
+  expect(await height(food)).toBe(foodHeight);
+  expect(await height(activity)).toBeGreaterThan(foodHeight);
+  await checkLayout(page, 1280);
+  const note = "Заметка о тренировке.\n".repeat(50);
+  await field.fill(note);
+  await page.getByLabel(/Старт 130/).fill("127,5");
+  await page.locator('input[type="date"]').fill("2026-12-18");
+  await expect(food.locator(".line")).toHaveCount(0);
+  await expect(activity.locator(".exercise")).toHaveCount(0);
+  await expect(field).toHaveValue("");
+  await expect(page.getByLabel(/Старт 130/)).toHaveValue("130");
+  await page.getByRole("button", { name: "Сегодня" }).click();
+  await page.reload();
+  await expect(food.locator(".line")).toHaveCount(12);
+  await expect(activity.locator(".exercise")).toHaveCount(16);
+  await expect(page.getByLabel("Упражнение 16", { exact: true })).toHaveValue("16");
+  await expect(field).toHaveValue(note);
+  await expect(page.getByLabel(/Старт 130/)).toHaveValue("127,5");
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await checkLayout(page, width);
+    await checkNotes(page);
+  }
 });
