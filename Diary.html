@@ -1,16 +1,35 @@
-<!doctype html><html lang="ru"><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><title>Тихий день · Дневник</title><style>* {
+<!doctype html><html lang="ru"><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><title>Тихий день · Дневник</title><style>/* Единая шкала для размеров, отступов и типографики. */
+:root {
+  font-size: 62.5%;
+}
+@media (min-width: 1440px) {
+  :root {
+    font-size: 72%;
+  }
+}
+@media (min-width: 2200px) {
+  :root {
+    font-size: 73.5%;
+  }
+}
+@media (min-width: 3200px) {
+  :root {
+    font-size: 75%;
+  }
+}
+* {
   box-sizing: border-box;
 }
 body {
   margin: 0;
   background: #f6f5ef;
   color: #253f36;
-  font: 15px system-ui;
+  font: 1.5rem system-ui;
 }
 main {
-  max-width: 1180px;
+  max-width: 118rem;
   margin: auto;
-  padding: 0 28px 36px;
+  padding: 0 2.8rem 3.6rem;
 }
 header,
 .row,
@@ -22,21 +41,21 @@ button,
 .macros {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 1rem;
 }
 header {
-  height: 76px;
+  height: 7.6rem;
 }
 strong {
-  font: bold 24px Georgia;
+  font: bold 2.4rem Georgia;
 }
 strong svg {
-  width: 30px;
-  height: 30px;
+  width: 3rem;
+  height: 3rem;
 }
 svg {
-  width: 20px;
-  height: 20px;
+  width: 2rem;
+  height: 2rem;
   flex-shrink: 0;
 }
 button,
@@ -47,11 +66,11 @@ textarea {
 }
 button {
   border: none;
-  border-radius: 12px;
-  padding: 9px 12px;
+  border-radius: 1.2rem;
+  padding: 0.9rem 1.2rem;
   cursor: pointer;
   background: #edf2eb;
-  font: 500 14px system-ui;
+  font: 500 1.4rem system-ui;
   justify-content: center;
 }
 button:hover {
@@ -71,22 +90,22 @@ h2 button,
 small,
 p {
   color: #65776e;
-  font-size: 14px;
+  font-size: 1.4rem;
 }
 section,
 form {
   background: #fffefa;
   border: 1px solid #e6e7dc;
-  border-radius: 22px;
-  padding: 24px;
-  box-shadow: 0 4px 14px #475b4110;
+  border-radius: 2.2rem;
+  padding: 2.4rem;
+  box-shadow: 0 0.4rem 1.4rem #475b4110;
 }
 .hero {
   position: relative;
   overflow: hidden;
   background: linear-gradient(110deg, #e4eee2, #f8ebd4);
-  padding: 28px 32px;
-  margin-bottom: 20px;
+  padding: 2.8rem 3.2rem;
+  margin-bottom: 2rem;
 }
 .hero > svg {
   position: absolute;
@@ -103,7 +122,7 @@ form {
 }
 .date {
   position: relative;
-  margin-top: 12px;
+  margin-top: 1.2rem;
 }
 .date input {
   position: absolute;
@@ -120,12 +139,12 @@ form {
   cursor: pointer;
 }
 h1 {
-  font: normal 40px Georgia;
-  margin: 0 6px;
+  font: normal 4rem Georgia;
+  margin: 0 0.6rem;
 }
 h2 {
-  font: normal 24px Georgia;
-  margin: 0 0 20px;
+  font: normal 2.4rem Georgia;
+  margin: 0 0 2rem;
 }
 h2 svg {
   color: #577e69;
@@ -140,14 +159,14 @@ h2 svg {
 .grid {
   display: grid;
   grid-template-columns: 1.16fr 1fr;
-  gap: 20px;
+  gap: 2rem;
 }
 .grid > div,
 .notes,
 form {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 1.8rem;
 }
 .notes {
   flex: 1;
@@ -157,15 +176,18 @@ form {
   width: 100%;
   flex: 1;
   min-height: 265px;
-  line-height: 34px;
-  background: repeating-linear-gradient(transparent 0 33px, #dfe6dc 33px 34px);
+  line-height: 3.4rem;
+  background: repeating-linear-gradient(
+    transparent 0 calc(1lh - 1px),
+    #dfe6dc calc(1lh - 1px) 1lh
+  );
   border: 0;
   resize: vertical;
   padding: 0;
-  font-size: 17px;
+  font-size: 1.7rem;
 }
 .line {
-  padding: 10px 0;
+  padding: 1rem 0;
   border-top: 1px solid #eee;
   overflow-wrap: anywhere;
 }
@@ -178,7 +200,7 @@ form {
 .exercise .grip {
   flex: none;
   color: #577e69;
-  padding: 9px 6px;
+  padding: 0.9rem 0.6rem;
   touch-action: none;
   cursor: grab;
   background: transparent;
@@ -196,9 +218,9 @@ form {
 .dragging .moving {
   position: relative;
   z-index: 1;
-  border-radius: 12px;
+  border-radius: 1.2rem;
   background: #f5faf2;
-  box-shadow: 0 4px 14px #25493326;
+  box-shadow: 0 0.4rem 1.4rem #25493326;
   transition: none;
 }
 .moving .grip {
@@ -219,13 +241,13 @@ form {
 input {
   border: 1px solid #dae2d9;
   background: #fafbf7;
-  padding: 10px;
-  border-radius: 10px;
+  padding: 1rem;
+  border-radius: 1rem;
   min-width: 0;
 }
 input[type="number"],
 input[inputmode="decimal"] {
-  width: 100px;
+  width: 10rem;
 }
 label:has(.weight-error) {
   flex-wrap: wrap;
@@ -233,15 +255,15 @@ label:has(.weight-error) {
 .weight-error {
   order: 1;
   width: 100%;
-  font-size: 13px;
+  font-size: 1.3rem;
   color: #983b26;
 }
 progress {
   width: 100%;
-  height: 10px;
+  height: 1rem;
   appearance: none;
   border: 0;
-  margin: 16px 0;
+  margin: 1.6rem 0;
   background: #eef0e8;
   accent-color: #67977b;
 }
@@ -253,17 +275,17 @@ progress::-webkit-progress-value {
 }
 .macros {
   justify-content: space-between;
-  font-size: 14px;
-  margin-bottom: 16px;
+  font-size: 1.4rem;
+  margin-bottom: 1.6rem;
 }
 .macros span:before {
   content: "";
   display: inline-block;
-  width: 9px;
-  height: 9px;
+  width: 0.9rem;
+  height: 0.9rem;
   border-radius: 50%;
   background: #7aab91;
-  margin-right: 6px;
+  margin-right: 0.6rem;
 }
 .macros span:nth-child(2):before {
   background: #dea468;
@@ -273,33 +295,33 @@ progress::-webkit-progress-value {
 }
 p {
   line-height: 1.5;
-  margin: 6px 0;
+  margin: 0.6rem 0;
 }
 .shade {
   position: fixed;
   inset: 0;
   background: #19382b55;
-  backdrop-filter: blur(4px);
+  backdrop-filter: blur(0.4rem);
   display: grid;
   place-items: center;
 }
 form {
-  width: min(440px, 94vw);
+  width: min(44rem, 94vw);
   max-height: 92vh;
   overflow: auto;
-  padding: 30px;
-  gap: 10px;
+  padding: 3rem;
+  gap: 1rem;
 }
 form .line {
   border: 0;
-  padding: 4px 0;
+  padding: 0.4rem 0;
 }
 .submit {
-  padding: 14px;
-  margin-top: 10px;
+  padding: 1.4rem;
+  margin-top: 1rem;
 }
 form h2 {
-  margin-bottom: 12px;
+  margin-bottom: 1.2rem;
 }
 @media (max-width: 850px) {
   .exercise.line {
@@ -357,9 +379,9 @@ form h2 {
 }
 #food-list {
   border: 1px solid #dfe7dd;
-  border-radius: 12px;
-  padding: 4px;
-  margin-top: -6px;
+  border-radius: 1.2rem;
+  padding: 0.4rem;
+  margin-top: -0.6rem;
 }
 #food-list button {
   justify-content: flex-start;
@@ -376,19 +398,19 @@ form h2 {
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
-  margin-top: 16px;
-  font-size: 14px;
+  gap: 0.8rem;
+  margin-top: 1.6rem;
+  font-size: 1.4rem;
   color: #32634f;
 }
 .weight-progress div {
   font-weight: 600;
 }
 .weight-progress progress {
-  height: 6px;
-  border-radius: 6px;
+  height: 0.6rem;
+  border-radius: 0.6rem;
   overflow: hidden;
-  margin: 2px 0 0;
+  margin: 0.2rem 0 0;
 }
 .weight-progress progress::-moz-progress-bar {
   background: #67977b;
