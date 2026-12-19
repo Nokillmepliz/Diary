@@ -46,6 +46,12 @@ button,
 header {
   height: 7.6rem;
 }
+footer {
+  margin-top: 2rem;
+  text-align: center;
+  color: #65776e;
+  font-size: 1.2rem;
+}
 strong {
   font: bold 2.4rem Georgia;
 }

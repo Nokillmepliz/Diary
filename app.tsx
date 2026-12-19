@@ -1,5 +1,6 @@
 import React, { useState as state } from "react";
 import { createRoot } from "react-dom/client";
+import { version } from "./package.json";
 import {
   Sprout,
   ChevronLeft,
@@ -300,6 +301,7 @@ function App() {
           </section>
         </div>
       </div>
+      <footer>Тихий день · v{version}</footer>
       {(modal || !book) && (
         <div className="shade">
           <form

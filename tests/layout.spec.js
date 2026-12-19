@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { resolve } = require("node:path");
 const { pathToFileURL } = require("node:url");
+const { version } = require("../package.json");
 
 const diary = pathToFileURL(resolve(__dirname, "../Diary.html")).href;
 const screens = [
@@ -44,6 +45,12 @@ async function fillDay(page) {
 }
 
 async function checkLayout(page, width) {
+  const footer = page.locator("footer");
+  await expect(footer).toBeVisible();
+  await expect(footer).toHaveText("Тихий день · v" + version);
+  expect(await footer.evaluate((el) =>
+    el.getBoundingClientRect().top >= document.querySelector(".grid").getBoundingClientRect().bottom
+  )).toBe(true);
   const sizes = await page.evaluate(() => {
     const box = (selector) => document.querySelector(selector).getBoundingClientRect();
     const px = (selector, property) => parseFloat(getComputedStyle(document.querySelector(selector))[property]);
@@ -134,6 +141,7 @@ test("Заметки растут, сжимаются и восстанавли�
   const pasted = Array(4).fill(original).join("\n");
   await expect(field).toHaveValue(pasted);
   const long = await checkNotes(page);
+  await checkLayout(page, screens[0].width);
   expect(long.height).toBeGreaterThan(typed.height * 3);
   expect(long.extra).toBeGreaterThan(0);
 
