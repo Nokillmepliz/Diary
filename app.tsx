@@ -36,6 +36,7 @@ type Day = {
   weight: string;
   steps: string;
   reps: Record<string, string>;
+  completed?: string[];
   names: string[];
 };
 type Book = {
@@ -46,8 +47,15 @@ type Book = {
   kcal: string;
   goal: string;
   names: string[];
+  plannedReps?: Day["reps"];
   days: Record<string, Day>;
 };
+
+function repsFor(names: string[], reps: Day["reps"]) {
+  return Object.fromEntries(
+    names.filter((name) => Object.hasOwn(reps, name)).map((name) => [name, reps[name]]),
+  );
+}
 
 function StartDateField({ start, earliest }: { start: string; earliest: string }) {
   const [value, setValue] = state(start);
@@ -79,9 +87,18 @@ function StartDateField({ start, earliest }: { start: string; earliest: string }
 }
 
 function App() {
-  const [book, set] = state<Book>(() => {
+  const [book, set] = state<Book | null>(() => {
       try {
-        return JSON.parse(localStorage.getItem(key)!) || null;
+        const saved: Book | null = JSON.parse(localStorage.getItem(key)!);
+        // В прежних версиях в плане хранились только названия.
+        if (saved?.names?.length && !saved.plannedReps) {
+          const current = today();
+          const last = Object.keys(saved.days).reduce(
+            (latest, day) => day <= current && day > latest ? day : latest, "",
+          );
+          saved.plannedReps = repsFor(saved.names, saved.days[last]?.reps ?? {});
+        }
+        return saved;
       } catch {
         return null;
       }
@@ -121,13 +138,26 @@ function App() {
     steps: "",
     weight: "",
     names: [...b.names],
-    reps: {},
+    reps: date === today() ? { ...b.plannedReps } : {},
   };
   function update(p: Partial<Day>, names = b.names, products = b.products) {
-    save({ ...b, names, products, days: { ...b.days, [date]: { ...d, ...p } } });
+    const day = { ...d, ...p };
+    const next = { ...b, names, products, days: { ...b.days, [date]: day } };
+    if (date === today() && (p.names || p.reps))
+      next.plannedReps = repsFor(day.names, day.reps);
+    save(next);
   }
   function updateExercises(names: string[]) {
-    update({ names }, date === today() ? names : b.names);
+    const completed = d.completed?.filter((name) => names.includes(name));
+    update({ names, completed }, date === today() ? names : b.names);
+  }
+  function toggleExercise(name: string) {
+    const completed = d.completed ?? [];
+    update({
+      completed: completed.includes(name)
+        ? completed.filter((entry) => entry !== name)
+        : [...completed, name],
+    });
   }
   function saveProduct(card: Product) {
     const products = upsertProduct(b.products, card);
@@ -329,6 +359,8 @@ function App() {
             key={date}
             names={d.names}
             reps={d.reps}
+            completed={d.completed}
+            onToggle={toggleExercise}
             onNames={updateExercises}
             onReps={(name, value) =>
               update({ reps: { ...d.reps, [name]: value } })

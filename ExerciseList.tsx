@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
-import { GripVertical, X } from "lucide-react";
+import { Check, GripVertical, X } from "lucide-react";
 
 type Props = {
   names: string[];
   reps: Record<string, string>;
+  completed?: string[];
+  onToggle: (name: string) => void;
   onNames: (names: string[]) => void;
   onReps: (name: string, value: string) => void;
 };
@@ -16,7 +18,7 @@ type Drag = {
   rows: DOMRect[];
 };
 
-export function ExerciseList({ names, reps, onNames, onReps }: Props) {
+export function ExerciseList({ names, reps, completed = [], onToggle, onNames, onReps }: Props) {
   const list = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const [preview, setPreview] = useState<{
@@ -100,6 +102,7 @@ export function ExerciseList({ names, reps, onNames, onReps }: Props) {
 
   return (
     <>
+      {names.length > 0 && <small className="reps-heading" id="reps-heading">Повторы</small>}
       <div ref={list} className={dragging ? "exercises dragging" : "exercises"}>
         {names.map((name, i) => (
           <div
@@ -152,8 +155,18 @@ export function ExerciseList({ names, reps, onNames, onReps }: Props) {
               </button>
             )}
             <span>{name}</span>
+            <button
+              type="button"
+              className="completion"
+              aria-label={"Выполнено — " + name}
+              aria-pressed={completed.includes(name)}
+              onClick={() => onToggle(name)}
+            >
+              <span aria-hidden="true"><Check strokeWidth={3} /></span>
+            </button>
             <input
               aria-label={name}
+              aria-describedby="reps-heading"
               type="number"
               min="0"
               placeholder="—"
@@ -162,7 +175,6 @@ export function ExerciseList({ names, reps, onNames, onReps }: Props) {
                 e.target.validity.valid && onReps(name, e.target.value)
               }
             />
-            раз
             <button
               aria-label="Убрать упражнение"
               onClick={() => onNames(names.filter((n) => n !== name))}

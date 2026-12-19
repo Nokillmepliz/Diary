@@ -139,7 +139,7 @@ test("Еда, шаги, упражнения и заметки сохраняю�
   await expect(page.getByText("≈ 141 ккал")).toBeVisible();
   await expect(page.getByText("Осталось 1859 ккал")).toBeVisible();
   await expect(page.getByLabel("Шаги")).toHaveValue("6500");
-  await expect(page.getByLabel("Приседания")).toHaveValue("10");
+  await expect(page.getByLabel("Приседания", { exact: true })).toHaveValue("10");
   await expect(note).toHaveValue("Прогулка в парке");
 });
 
@@ -165,7 +165,7 @@ test("Перетаскивание меняет порядок, сохраняя
   await page.clock.setFixedTime(new Date("2026-12-19T09:00:00+03:00"));
   await page.reload();
   await expect(order).toHaveText([second, third, first]);
-  await expect(page.getByLabel(first, { exact: true })).toHaveValue("");
+  await expect(page.getByLabel(first, { exact: true })).toHaveValue("10");
   await grip(first).dragTo(grip(second));
   await expect(order).toHaveText([first, second, third]);
   await page.locator('input[type="date"]').fill("2026-12-18");
@@ -204,4 +204,136 @@ test("Упражнения на узком экране, отмена и упр�
   await page.getByRole("button", { name: "Убрать упражнение" }).first().click();
   await expect(order).toHaveText([first]);
   await expect(page.getByLabel(first, { exact: true })).toHaveValue("15");
+});
+
+const done = (page, name) => page.getByRole("button", { name: "Выполнено — " + name, exact: true });
+const repeats = (page, name) => page.getByRole("spinbutton", { name, exact: true });
+const readBook = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("quiet-day-v1")));
+
+test("Выполнение независимо от числа повторов, мышь и клавиатура", async ({ page }, info) => {
+  const name = "Приседания";
+  await addExercise(page, name, "12");
+  await addExercise(page, "Отжимания", "8");
+  const activity = page.locator(".activity");
+  const toggle = done(page, name);
+  const input = repeats(page, name);
+  await expect(activity.getByText("Повторы", { exact: true })).toHaveCount(1);
+  await expect(input).toHaveAccessibleDescription("Повторы");
+  await expect(activity).not.toContainText(/(^|[^а-яё])раз(?![а-яё])/i);
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(toggle.locator("svg")).toBeHidden();
+  await toggle.click();
+  await expect(input).toHaveValue("12");
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(toggle.locator("svg")).toBeVisible();
+  await expect(activity.getByRole("button", { pressed: true })).toHaveAccessibleName("Выполнено — " + name);
+  await input.fill("15");
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(done(page, "Отжимания")).toHaveAttribute("aria-pressed", "false");
+  await expect(input).toHaveValue("15");
+  await activity.screenshot({ path: info.outputPath("completion.png") });
+  await toggle.press("Space");
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(input).toHaveValue("15");
+  await input.fill("20");
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await toggle.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await toggle.click();
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(input).toHaveValue("20");
+});
+
+test("Переносятся только план и порядок, отметки и правки в прошлом остаются на своей дате", async ({ page }) => {
+  const first = "Приседания";
+  const second = "Выпады";
+  const grip = (name) => page.getByRole("button", { name: "Переместить " + name });
+  const order = page.locator(".exercise > span");
+  await addExercise(page, first, "10");
+  await addExercise(page, second, "8");
+  await done(page, first).click();
+  await grip(first).dragTo(grip(second));
+  await page.reload();
+  await expect(order).toHaveText([second, first]);
+  await expect(done(page, first)).toHaveAttribute("aria-pressed", "true");
+  await expect(done(page, second)).toHaveAttribute("aria-pressed", "false");
+
+  await page.clock.setFixedTime(new Date("2026-12-19T09:00:00+03:00"));
+  await page.reload();
+  await expect(order).toHaveText([second, first]);
+  await expect(repeats(page, first)).toHaveValue("10");
+  await expect(repeats(page, second)).toHaveValue("8");
+  await expect(page.locator('.exercise [aria-pressed="true"]')).toHaveCount(0);
+  await done(page, second).click();
+  await repeats(page, second).fill("12");
+  await page.getByRole("button", { name: "Предыдущий день" }).click();
+  await expect(done(page, first)).toHaveAttribute("aria-pressed", "true");
+  await expect(done(page, second)).toHaveAttribute("aria-pressed", "false");
+  await expect(repeats(page, second)).toHaveValue("8");
+  await repeats(page, second).fill("30");
+  await done(page, first).click();
+  await grip(first).press("ArrowUp");
+  await page.getByRole("button", { name: "Сегодня" }).click();
+  await expect(order).toHaveText([second, first]);
+  await expect(done(page, second)).toHaveAttribute("aria-pressed", "true");
+  await expect(repeats(page, second)).toHaveValue("12");
+  const days = (await readBook(page)).days;
+  await page.clock.setFixedTime(new Date("2026-12-21T09:00:00+03:00"));
+  await page.reload();
+  await expect(order).toHaveText([second, first]);
+  await expect(repeats(page, second)).toHaveValue("12");
+  await expect(page.locator('.exercise [aria-pressed="true"]')).toHaveCount(0);
+  await done(page, first).click();
+  const saved = await readBook(page);
+  for (const date of Object.keys(days)) expect(saved.days[date]).toEqual(days[date]);
+});
+
+test("Старые повторы не считаются выполненными, удаление не оставляет галочку", async ({ page }) => {
+  const legacy = await readBook(page);
+  const name = "Планка";
+  legacy.names = [name];
+  legacy.days[legacy.start].names = [name];
+  legacy.days[legacy.start].reps = { [name]: "5" };
+  await page.evaluate((data) => localStorage.setItem("quiet-day-v1", JSON.stringify(data)), legacy);
+  await page.reload();
+  await expect(done(page, name)).toHaveAttribute("aria-pressed", "false");
+  await expect(repeats(page, name)).toHaveValue("5");
+  await page.clock.setFixedTime(new Date("2026-12-19T09:00:00+03:00"));
+  await page.reload();
+  await expect(repeats(page, name)).toHaveValue("5");
+  await done(page, name).click();
+  await page.getByRole("button", { name: "Убрать упражнение" }).click();
+  await expect(page.getByText("Повторы", { exact: true })).toHaveCount(0);
+  await addExercise(page, name, "7");
+  await expect(done(page, name)).toHaveAttribute("aria-pressed", "false");
+  expect((await readBook(page)).days[legacy.start]).toEqual(legacy.days[legacy.start]);
+});
+
+test.describe("Отметки на телефоне", () => {
+  test.use({ hasTouch: true, viewport: { width: 360, height: 800 } });
+  test("Касание, длинные названия и выравнивание колонки", async ({ page }, info) => {
+    const name = "Приседания с паузой";
+    await addExercise(page, name, "15");
+    await addExercise(page, "Выпады", "10");
+    await done(page, name).tap();
+    await expect(done(page, name)).toHaveAttribute("aria-pressed", "true");
+    const activity = page.locator(".activity");
+    await activity.screenshot({ path: info.outputPath("completion-mobile.png") });
+    for (const width of [320, 360, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      const heading = await activity.getByText("Повторы", { exact: true }).boundingBox();
+      const input = await repeats(page, name).boundingBox();
+      const mark = await done(page, name).boundingBox();
+      expect(Math.abs((heading.x + heading.width / 2) - (input.x + input.width / 2))).toBeLessThan(1);
+      expect(mark.x + mark.width).toBeLessThanOrEqual(input.x);
+      expect(mark.width).toBeGreaterThanOrEqual(44);
+      expect(await activity.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
+    await done(page, name).tap();
+    await expect(done(page, name)).toHaveAttribute("aria-pressed", "false");
+    await expect(repeats(page, name)).toHaveValue("15");
+  });
 });

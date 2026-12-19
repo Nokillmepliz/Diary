@@ -268,11 +268,68 @@ h2 svg {
   text-decoration: underline;
   text-underline-offset: 0.25em;
 }
+.activity {
+  --reps-width: 10rem;
+  --exercise-gap: 1rem;
+  --remove-width: 4.4rem;
+}
+.reps-heading {
+  display: block;
+  width: var(--reps-width);
+  margin: 0 0 0.6rem auto;
+  margin-right: calc(var(--remove-width) + var(--exercise-gap));
+  text-align: center;
+}
 .exercises .exercise {
+  gap: var(--exercise-gap);
   flex-wrap: nowrap;
 }
 .exercise > span {
+  flex: 1;
   min-width: 0;
+}
+.exercise input[type="number"] {
+  flex: 0 0 var(--reps-width);
+  margin-left: 0;
+  text-align: center;
+}
+.exercise > button:last-child {
+  flex: 0 0 var(--remove-width);
+}
+.exercise:has(.completion[aria-pressed="true"]):not(.moving) {
+  background: #f0f6ee;
+  border-radius: 1.2rem;
+}
+.exercise .completion {
+  flex: none;
+  width: max(44px, 4.4rem);
+  height: max(44px, 4.4rem);
+  padding: 0;
+  background: transparent;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.completion span {
+  display: grid;
+  place-items: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  border: 2px solid #939d98;
+  border-radius: 50%;
+}
+.completion[aria-pressed="false"] svg {
+  visibility: hidden;
+}
+.completion:active span {
+  transform: scale(0.92);
+}
+.completion[aria-pressed="true"] span {
+  background: #32634f;
+  border-color: #32634f;
+  color: white;
+}
+.completion:focus-visible {
+  outline: 2px solid #32634f;
 }
 .exercise .grip {
   flex: none;
@@ -564,11 +621,12 @@ form h2 {
   }
 }
 @media (max-width: 850px) {
-  .exercise.line {
-    gap: 6px;
+  .activity {
+    --reps-width: 68px;
+    --exercise-gap: 6px;
+    --remove-width: 36px;
   }
   .exercise input[type="number"] {
-    flex: 0 0 68px;
     padding: 10px 6px;
   }
   .grid {
