@@ -15,7 +15,11 @@ import {
   Check,
   Activity,
 } from "lucide-react";
-import { parse, total, type Item } from "./food";
+import { total, type Item } from "./food";
+import {
+  catalog, editFood, foodKey, foodParts, matchingKeys, saveFood,
+  type FoodDraft, type Product,
+} from "./foodEditor";
 import { normalizeWeight, WeightInput } from "./WeightInput";
 import { ExerciseList } from "./ExerciseList";
 const key = "quiet-day-v1";
@@ -32,6 +36,7 @@ type Day = {
   names: string[];
 };
 type Book = {
+  products?: Product[];
   start: string;
   initial: string;
   target: string;
@@ -51,7 +56,7 @@ function App() {
     [date, go] = state(today),
     [modal, show] = state(""),
     [error, fail] = state(false),
-    [items, list] = state<Item[]>([]);
+    [items, list] = state<FoodDraft[]>([]);
   function save(b: Book) {
     set(b);
     try {
@@ -80,8 +85,8 @@ function App() {
     names: [...b.names],
     reps: {},
   };
-  function update(p: Partial<Day>, names = b.names) {
-    save({ ...b, names, days: { ...b.days, [date]: { ...d, ...p } } });
+  function update(p: Partial<Day>, names = b.names, products = b.products) {
+    save({ ...b, names, products, days: { ...b.days, [date]: { ...d, ...p } } });
   }
   function updateExercises(names: string[]) {
     update({ names }, date === today() ? names : b.names);
@@ -310,9 +315,11 @@ function App() {
                 const next = { ...b, ...data, start: b.start, days: b.days };
                 if (!book) next.days[date] = { ...d, weight: data.initial };
                 save(next);
-              } else if (modal === "food")
-                update({ food: d.food.concat(items) });
-              else {
+              } else if (modal === "food") {
+                if (items.some((item) => item.mode === "pending")) return;
+                const { food, products } = saveFood(items, b.products);
+                update({ food: d.food.concat(food) }, b.names, products);
+              } else {
                 let x = data.exercise.trim();
                 if (!x || d.names.includes(x)) return;
                 updateExercises([...d.names, x]);
@@ -369,7 +376,7 @@ function App() {
               </>
             ) : modal === "food" ? (
               <>
-                <FoodInput days={b.days} change={list} />
+                <FoodInput days={b.days} custom={b.products} items={items} change={list} />
                 <p>
                   Разделяйте продукты запятыми. Вес примерный, для круп и
                   макарон — в готовом виде.
@@ -396,35 +403,37 @@ function App() {
                       />
                       г
                     </label>
-                    {!foodsKnown(a.name) && (
-                      <p>Нет в справочнике. Укажите КБЖУ на 100 г.</p>
+                    {a.mode === "pending" && (
+                      <p>Выберите продукт из подсказок.</p>
                     )}
-                    {!foodsKnown(a.name) && (
-                      <div className="row">
-                        {["ккал", "Б", "Ж", "У"].map((l, j) => (
-                          <input
-                            key={l}
-                            required
-                            placeholder={l}
-                            type="number"
-                            step="any"
-                            min="0"
-                            value={a.v[j] ?? ""}
-                            onChange={(e) => {
-                              let v = a.v.slice();
-                              v[j] =
-                                e.target.value === ""
-                                  ? (undefined as any)
-                                  : +e.target.value;
-                              list(
-                                items.map((x, n) =>
-                                  n === i ? { ...x, v } : x,
-                                ),
-                              );
-                            }}
-                          />
-                        ))}
-                      </div>
+                    {a.mode === "custom" && (
+                      <>
+                        <p>Нет в справочнике, укажите КБЖУ на 100 грамм</p>
+                        <div className="row">
+                          {["ккал", "Б", "Ж", "У"].map((l, j) => (
+                            <input
+                              key={l}
+                              required
+                              placeholder={l}
+                              type="number"
+                              step="any"
+                              min="0"
+                              value={a.v[j] ?? ""}
+                              onChange={(e) => {
+                                const v = a.v.slice();
+                                if (e.target.value === "") delete v[j];
+                                else v[j] = +e.target.value;
+                                list(
+                                  items.map((x) =>
+                                    x.mode === "custom" && foodKey(x.title) === foodKey(a.title)
+                                      ? { ...x, v } : x,
+                                  ),
+                                );
+                              }}
+                            />
+                          ))}
+                        </div>
+                      </>
                     )}
                   </div>
                 ))}
@@ -440,7 +449,7 @@ function App() {
             )}
             <button
               className="primary submit"
-              disabled={modal === "food" && !items.length}
+              disabled={modal === "food" && (!items.length || items.some((x) => x.mode === "pending"))}
             >
               <Check />
               {book ? "Сохранить" : "Открыть дневник"}
@@ -451,60 +460,73 @@ function App() {
     </main>
   );
 }
-const foodsKnown = (name: string) => !!parse(name)[0]?.v.length;
-
-const choices =
-  "Яблоко|Банан|Гречка|Картошка|Картофель|Каша|Овсянка|Макароны|Спагетти|Рис|Яйцо|Майонез|Куриная грудка|Куриная ножка|Грудка|Минтай|Лосось|Рыба|Говядина|Свинина|Творог|Сметана|Сыр|Молоко|Кефир|Йогурт|Огурец|Помидор|Кабачок|Перец|Хлеб|Масло|Сахар|Кофе|Чай|Вода|Шоколад|Орехи|Суп|Борщ|Салат|Котлета".split(
-    "|",
-  );
 function FoodInput({
   days,
+  custom,
+  items,
   change,
 }: {
   days: Book["days"];
-  change: (a: Item[]) => void;
+  custom?: Product[];
+  items: FoodDraft[];
+  change: (a: FoodDraft[]) => void;
 }) {
   const [value, write] = state(""),
     [index, select] = state(0),
-    [open, toggle] = state(false);
+    [caret, setCaret] = state<number | null>(null);
   const input = React.useRef<HTMLInputElement>(null);
+  const selection = React.useRef<number | null>(null);
+  React.useLayoutEffect(() => {
+    if (selection.current === null) return;
+    input.current?.setSelectionRange(selection.current, selection.current);
+    selection.current = null;
+  });
+  const cleared = React.useRef<FoodDraft[]>([]);
+  const products = React.useMemo(() => catalog(custom), [custom]);
   const counts = React.useMemo(() => {
     const map = new Map<string, number>();
     for (const day of Object.values(days))
       for (const item of day.food) {
-        const words = item.name.toLowerCase().split(/[^а-яё]+/);
-        for (const name of choices)
-          if (
-            name
-              .toLowerCase()
-              .split(" ")
-              .every((w) => words.includes(w))
-          )
-            map.set(name, (map.get(name) || 0) + 1);
+        const name = foodKey(foodParts(item.name)[0]?.title ?? item.name);
+        map.set(name, (map.get(name) || 0) + 1);
       }
     return map;
   }, [days]);
-  const tail = value.match(/(?:куриная\s+)?[а-яё]+$/i)?.[0] || "";
-  const matches =
-    open && tail
-      ? choices
-          .filter(
-            (x) =>
-              x.toLowerCase().startsWith(tail.toLowerCase()) &&
-              x.length > tail.length,
-          )
-          .sort((a, b) => (counts.get(b) || 0) - (counts.get(a) || 0))
-          .slice(0, 5)
-      : [];
-  function update(next: string, active: boolean) {
-    write(next);
-    change(parse(next));
-    toggle(active);
+  const parts = foodParts(value);
+  const active = parts.findIndex((part) =>
+    caret !== null && caret >= part.start && caret <= part.end,
+  );
+  const part = parts[active];
+  const query = foodKey(part?.title ?? "");
+  const matches = items[active]?.mode !== "selected"
+    ? matchingKeys(products, query)
+        .sort((a, b) => Number(b === query) - Number(a === query) ||
+          (counts.get(b) || 0) - (counts.get(a) || 0))
+        .slice(0, 5)
+        .map((key) => products.get(key)!)
+    : [];
+
+  function search(position: number | null) {
+    setCaret(position);
     select(0);
   }
-  function choose(name: string) {
-    update(value.slice(0, -tail.length) + name, false);
+  function update(next: string, position: number | null) {
+    // Полное удаление названия при замене текста не должно обнулять вес.
+    if (!next.trim() && items.length === 1)
+      cleared.current = [{ ...items[0], text: "", v: [] }];
+    change(editFood(next, items.length ? items : cleared.current, products));
+    if (next.trim()) cleared.current = [];
+    write(next);
+    search(position);
+  }
+  function choose(product: Product) {
+    const next = value.slice(0, part.at) + product.name +
+      value.slice(part.at + part.title.length);
+    change(editFood(next, items, products, { index: active, product }));
+    write(next);
+    search(null);
     input.current?.focus();
+    selection.current = part.at + product.name.length;
   }
   return (
     <>
@@ -521,17 +543,17 @@ function FoodInput({
         autoFocus
         required
         placeholder="Например, яблоко, 150 г макарон"
-        onBlur={() => toggle(false)}
-        onClick={(e) => {
-          select(0);
-          toggle(e.currentTarget.selectionStart === value.length);
+        onBlur={(e) => {
+          // Не сдвигаем кнопку формы между нажатием и отпусканием мыши.
+          if (!(e.relatedTarget instanceof HTMLButtonElement)) search(null);
         }}
-        onChange={(e) =>
-          update(
-            e.target.value,
-            e.target.selectionStart === e.target.value.length,
-          )
-        }
+        onClick={(e) => search(e.currentTarget.selectionStart)}
+        onFocus={(e) => search(e.currentTarget.selectionStart)}
+        onChange={(e) => update(e.target.value, e.target.selectionStart)}
+        onKeyUp={(e) => {
+          if (["Home", "End", "ArrowLeft", "ArrowRight"].includes(e.key))
+            search(e.currentTarget.selectionStart);
+        }}
         onKeyDown={(e) => {
           if (!matches.length || e.nativeEvent.isComposing) return;
           if (e.key === "Enter") {
@@ -543,7 +565,7 @@ function FoodInput({
               (index + (e.key === "ArrowDown" ? 1 : -1) + matches.length) %
                 matches.length,
             );
-          } else toggle(false);
+          } else if (e.key === "Escape") search(null);
         }}
       />
       <div id="food-list" role="listbox" hidden={!matches.length}>
@@ -551,14 +573,14 @@ function FoodInput({
           <button
             type="button"
             tabIndex={-1}
-            key={x}
+            key={x.name}
             id={"food-" + i}
             role="option"
             aria-selected={index === i}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => choose(x)}
           >
-            {x}
+            {x.name}
           </button>
         ))}
       </div>

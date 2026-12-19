@@ -22,6 +22,8 @@ const foods: [string, number, number, number, number, number, number?][] = [
   ["помид|томат", 130, 18, 1, 0, 4],
   ["кабач", 150, 24, 1, 0.3, 5],
   ["перец|перц", 120, 27, 1, 0, 6],
+  // USDA SR28, NDB 21138. Более точное название проверяем первым.
+  ["карто[а-яё]*\\s+фри(?![а-яё])", 180, 312, 3.43, 14.73, 41.44],
   ["карто", 180, 85, 2, 0, 19],
   ["хлеб", 35, 250, 8, 3, 48],
   ["масл", 10, 890, 0, 99, 0, 14],
@@ -41,6 +43,9 @@ export type Item = {
   g: number;
   v: number[];
 };
+export const foodSeparator = /(?<!\d),|,(?!\d)|[;+\n]|\s+(?:и|с|со)\s+/gi;
+export const quantity = /(\d+(?:[.,]\d+)?)\s*(килограмм[а-я]*|кг|грамм[а-я]*|гр?|мл|миллилитр[а-я]*|литр[а-я]*|л)(?![а-яё])/i;
+
 export function parse(raw: string): Item[] {
   const numbers: Record<string, number> = {
     один: 1,
@@ -63,7 +68,7 @@ export function parse(raw: string): Item[] {
     половину: 0.5,
   };
   return raw
-    .split(/(?<!\d),|,(?!\d)|[;+\n]|\s+(?:и|с|со)\s+/i)
+    .split(foodSeparator)
     .filter((x) => x.trim())
     .map((name) => {
       const part = name
@@ -75,9 +80,7 @@ export function parse(raw: string): Item[] {
       );
       if (/курин[а-я]*.*(ножк|ног[ауи]|голен)|голен/.test(part))
         f = ["голень", 52, 216, 27, 11.2, 0];
-      const exact = part.match(
-        /(\d+(?:\.\d+)?)\s*(килограмм[а-я]*|кг|грамм[а-я]*|гр?|мл|миллилитр[а-я]*|литр[а-я]*|л)(?![а-яё])/,
-      );
+      const exact = part.match(quantity);
       const n = Number(part.match(/\d+(?:\.\d+)?/)?.[0] || 1);
       const spoon = f?.[6] || 15;
       const portion = /(чай[а-я]*\s+лож|ч\.\s*л)/.test(part)
