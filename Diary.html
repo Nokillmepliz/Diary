@@ -158,7 +158,7 @@ h2 svg {
 }
 .grid {
   display: grid;
-  grid-template-columns: 1.16fr 1fr;
+  grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
   gap: 2rem;
 }
 .grid > div,
@@ -169,22 +169,30 @@ form {
   gap: 1.8rem;
 }
 .notes {
-  flex: 1;
+  flex: 1 0 auto;
+  min-height: 362px;
   gap: 0;
 }
 .notes textarea {
   width: 100%;
-  flex: 1;
-  min-height: 265px;
+  min-width: 0;
+  flex: 1 0 auto;
+  field-sizing: content;
+  overflow-wrap: anywhere;
   line-height: 3.4rem;
   background: repeating-linear-gradient(
     transparent 0 calc(1lh - 1px),
     #dfe6dc calc(1lh - 1px) 1lh
   );
   border: 0;
-  resize: vertical;
+  resize: none;
   padding: 0;
   font-size: 1.7rem;
+}
+@supports (field-sizing: content) {
+  .notes textarea {
+    overflow: hidden;
+  }
 }
 .line {
   padding: 1rem 0;
@@ -332,7 +340,10 @@ form h2 {
     padding: 10px 6px;
   }
   .grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .notes {
+    min-height: 341px;
   }
   main {
     padding: 0 12px 24px;

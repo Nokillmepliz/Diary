@@ -69,12 +69,35 @@ async function checkLayout(page, width) {
   expect(sizes.button / 9).toBeCloseTo(scale, 2);
 }
 
+async function checkNotes(page) {
+  const field = page.locator(".notes textarea");
+  await expect(field).toHaveCSS("resize", "none");
+  await expect(field).toHaveCSS("overflow-y", "hidden");
+  await expect(field).toHaveCSS("background-image", /repeating-linear-gradient/);
+  const layout = await field.evaluate((el) => {
+    const notes = el.closest(".notes").getBoundingClientRect();
+    const left = document.querySelector(".grid > div:first-child section:last-child").getBoundingClientRect();
+    return {
+      height: notes.height,
+      extra: notes.bottom - left.bottom,
+      clipped: el.scrollHeight - el.clientHeight,
+      scroll: el.scrollTop,
+    };
+  });
+  expect(layout.clipped).toBeLessThanOrEqual(1);
+  expect(layout.scroll).toBe(0);
+  return layout;
+}
+
 for (const screen of screens) {
   test(`Пустой и заполненный день при ${screen.width}×${screen.height}`, async ({ page }, info) => {
     await page.setViewportSize(screen);
     for (const state of ["empty", "filled"]) {
       if (state === "filled") await fillDay(page);
       await checkLayout(page, screen.width);
+      const notes = await checkNotes(page);
+      if (state === "empty") expect(notes.height).toBeCloseTo(362, 0);
+      else expect(Math.abs(notes.extra)).toBeLessThan(1);
       await page.screenshot({ path: info.outputPath(state + "-" + screen.width + ".png"), fullPage: true });
     }
   });
@@ -86,4 +109,54 @@ test("Перестроение колонок на узких экранах", a
     await page.setViewportSize({ width, height: 844 });
     await checkLayout(page, width);
   }
+});
+
+test("Заметки растут, сжимаются и восстанавливаются для выбранного дня", async ({ page }) => {
+  await page.setViewportSize(screens[0]);
+  const field = page.locator(".notes textarea");
+  const date = page.locator('input[type="date"]');
+  const empty = await checkNotes(page);
+  await field.fill("Первая строка");
+  for (let i = 0; i < 10; i++) {
+    await field.press("Enter");
+    await field.pressSequentially("Строка " + i);
+  }
+  const typed = await checkNotes(page);
+  expect(typed.height).toBeGreaterThan(empty.height);
+  const original = await field.inputValue();
+  await field.press("Control+a");
+  await field.press("Control+c");
+  await field.press("Control+End");
+  for (let i = 0; i < 3; i++) {
+    await field.press("Enter");
+    await field.press("Control+v");
+  }
+  const pasted = Array(4).fill(original).join("\n");
+  await expect(field).toHaveValue(pasted);
+  const long = await checkNotes(page);
+  expect(long.height).toBeGreaterThan(typed.height * 3);
+  expect(long.extra).toBeGreaterThan(0);
+
+  await date.fill("2026-12-18");
+  await expect(field).toHaveValue("");
+  expect((await checkNotes(page)).height).toBe(empty.height);
+  await page.getByRole("button", { name: "Сегодня" }).click();
+  await expect(field).toHaveValue(pasted);
+  expect((await checkNotes(page)).height).toBe(long.height);
+  await page.reload();
+  await expect(field).toHaveValue(pasted);
+  expect((await checkNotes(page)).height).toBe(long.height);
+  await field.fill("Текст с переносами по ширине колонки. ".repeat(80) + "а".repeat(300));
+  const wrapped = await checkNotes(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect((await checkNotes(page)).height).toBeGreaterThan(wrapped.height);
+  await checkLayout(page, 390);
+  await field.press("Control+a");
+  await field.press("Backspace");
+  await expect(field).toHaveValue("");
+  expect((await checkNotes(page)).height).toBeCloseTo(341, 0);
+  await page.setViewportSize(screens[0]);
+  expect((await checkNotes(page)).height).toBe(empty.height);
+  await page.reload();
+  await expect(field).toHaveValue("");
 });
