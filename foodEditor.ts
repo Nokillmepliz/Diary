@@ -44,7 +44,7 @@ export type FoodDraft = Item & {
   mode: "auto" | "selected" | "pending" | "custom";
 };
 
-export function countPortion(item: FoodDraft, pieces: number, pieceWeight: number) {
+export function countPortion<T extends Item>(item: T, pieces: number, pieceWeight: number) {
   const g = pieces > 0 ? Number((pieces * pieceWeight).toFixed(6)) : 0;
   return { ...item, pieces, pieceWeight, g, estimated: false };
 }

@@ -22,7 +22,7 @@ import {
   foodParts, matchingKeys, productKey, saveFood, upsertProduct,
   type FoodDraft, type Product,
 } from "./foodEditor";
-import { FoodPortion, NutritionFields, ProductCard, UnitFields } from "./ProductCard";
+import { FoodPortion, Macros, NutritionFields, PortionEditor, ProductCard, UnitFields } from "./ProductCard";
 import { normalizeWeight, WeightInput } from "./WeightInput";
 import { ExerciseList } from "./ExerciseList";
 const key = "quiet-day-v1";
@@ -60,6 +60,7 @@ function App() {
     [modal, show] = state(""),
     [error, fail] = state(false),
     [product, configure] = state<Product | null | undefined>(undefined),
+    [editingPortion, editPortion] = state<number | null>(null),
     [items, list] = state<FoodDraft[]>([]);
   function save(b: Book) {
     set(b);
@@ -243,23 +244,20 @@ function App() {
             </span>
           </div>
           <progress max={+b.kcal || 1} value={k} />
-          <div className="macros">
-            {["Белки", "Жиры", "Углеводы"].map((x, i) => (
-              <span key={x}>
-                {x} <b>{[p, f, c][i]} г</b>
-              </span>
-            ))}
-          </div>
+          <Macros values={[p, f, c]} />
           {!d.food.length && <p>Здесь появятся продукты и порции за день.</p>}
           {d.food.map((a, i) => (
             <div className="line" key={i}>
-              <span title={a.original}>{a.name}</span>
-              <small>
-                {a.pieces != null && a.pieces + " шт. · "}
-                {a.estimated ? "≈ " : ""}
-                {a.g.toLocaleString("ru-RU")} г
-              </small>
-              <span className="end">{total([a])[0]} ккал</span>
+              <button className="food-entry" title="Изменить порцию" aria-haspopup="dialog"
+                onClick={() => editPortion(i)}>
+                <span>{a.name}</span>
+                <small>
+                  {a.pieces != null && a.pieces + " шт. · "}
+                  {a.estimated ? "≈ " : ""}
+                  {a.g.toLocaleString("ru-RU")} г
+                </small>
+                <span className="end">{total([a])[0]} ккал</span>
+              </button>
               <button
                 aria-label="Убрать"
                 onClick={() =>
@@ -317,6 +315,13 @@ function App() {
         </section>
       </div>
       <footer>Тихий день · v{version}</footer>
+      {editingPortion !== null && (
+        <PortionEditor item={d.food[editingPortion]} onClose={() => editPortion(null)}
+          onSave={(portion) => update({
+            food: d.food.map((entry, index) => index === editingPortion ? portion : entry),
+          })}
+        />
+      )}
       {product !== undefined ? (
         <div className="shade">
           <ProductCard product={product} products={b.products}
@@ -410,7 +415,8 @@ function App() {
                 )}
                 {items.map((a, i) => (
                   <div className="food-portion" key={i}>
-                    <FoodPortion item={a} onSettings={configure}
+                    <FoodPortion item={a} title={a.card?.name || a.title || a.name}
+                      onSettings={a.card && (() => configure(a.card))}
                       onCount={(count) => list(changeCount(items, i, count))}
                       onGrams={(g) => list(items.map((x, j) =>
                         i === j ? { ...x, estimated: false, g } : x))}

@@ -1,9 +1,9 @@
 import React, { useState as state } from "react";
 import { Check, Minus, Plus, Settings2, Sprout, X } from "lucide-react";
-import { foodSeparator } from "./food";
+import { foodSeparator, total, type Item } from "./food";
 import {
-  catalog, changeNutrient, productKey,
-  type FoodDraft, type Nutrition, type Product, type Unit,
+  catalog, changeNutrient, countPortion, productKey,
+  type Nutrition, type Product, type Unit,
 } from "./foodEditor";
 
 export function NutritionFields({
@@ -145,22 +145,22 @@ export function ProductCard({ product, products, onSave, onClose }: {
   );
 }
 
-export function FoodPortion({ item, onSettings, onCount, onGrams }: {
-  item: FoodDraft;
-  onSettings: (card: Product) => void;
+export function FoodPortion({ item, title = item.name, onSettings, onCount, onGrams }: {
+  item: Item;
+  title?: string;
+  onSettings?: () => void;
   onCount: (count: number) => void;
   onGrams: (grams: number) => void;
 }) {
-  const { card, pieces, pieceWeight, g } = item;
-  const title = card?.name || item.title || item.name;
+  const { pieces, pieceWeight, g } = item;
   return (
     <>
       <div className="portion">
         <span className="portion-title">
           {title}
-          {card && (
+          {onSettings && (
             <button type="button" className="edit-unit" aria-label={"Настроить продукт " + title}
-              title="Как считать порцию?" onClick={() => onSettings(card)}>
+              title="Как считать порцию?" onClick={onSettings}>
               <Settings2 />
             </button>
           )}
@@ -193,5 +193,62 @@ export function FoodPortion({ item, onSettings, onCount, onGrams }: {
         </small>
       )}
     </>
+  );
+}
+
+export function Macros({ values }: { values: number[] }) {
+  return (
+    <div className="macros">
+      {["Белки", "Жиры", "Углеводы"].map((name, i) => (
+        <span key={name}>{name} <b>{values[i]} г</b></span>
+      ))}
+    </div>
+  );
+}
+
+export function PortionEditor({ item, onSave, onClose }: {
+  item: Item;
+  onSave: (portion: Item) => void;
+  onClose: () => void;
+}) {
+  const dialog = React.useRef<HTMLDialogElement>(null);
+  React.useEffect(() => { dialog.current?.showModal(); }, []);
+  // Запись хранит свою порцию и КБЖУ, даже если справочник с тех пор изменился.
+  const [portion, setPortion] = state(item);
+  const pieceWeight = item.pieceWeight ?? (item.pieces ? item.g / item.pieces : 0);
+  const valid = Number.isFinite(portion.g) && (portion.pieces == null
+    ? portion.g >= 0.1
+    : Number.isInteger(portion.pieces) && portion.pieces > 0 && portion.g > 0);
+  const [kcal, ...macros] = total([portion]);
+  return (
+    <dialog className="portion-editor" ref={dialog} onClose={onClose} aria-labelledby="portion-heading">
+      <form method="dialog" onSubmit={() => onSave(portion)}>
+        <h2 id="portion-heading">
+          <Sprout /> Изменить порцию
+          <button type="button" aria-label="Закрыть без сохранения" onClick={() => dialog.current?.close()}>
+            <X />
+          </button>
+        </h2>
+        <div className="food-portion">
+          <FoodPortion item={portion}
+            onCount={(count) => setPortion(countPortion(item, count, pieceWeight))}
+            onGrams={(g) => setPortion({ ...item, g, estimated: false })}
+          />
+        </div>
+        <div className="portion-summary" aria-live="polite">
+          {valid ? (
+            <>
+              <b>≈ {kcal} ккал</b>
+              <Macros values={macros} />
+            </>
+          ) : (
+            <p>{portion.pieces == null ? "Укажите вес от 0,1 г." : "Укажите целое количество от 1 шт."}</p>
+          )}
+        </div>
+        <button className="primary submit" disabled={!valid}>
+          <Check /> Сохранить изменения
+        </button>
+      </form>
+    </dialog>
   );
 }
