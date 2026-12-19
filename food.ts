@@ -88,6 +88,15 @@ export function readAmount(name: string) {
   return { title, at: name.indexOf(title, before ? match[0].length : 0), amount, kind };
 }
 
+// Такие слова описывают размер порции, а не разновидность продукта.
+export function servingGrams(part: string, spoon = 15) {
+  if (/(чай[а-я]*\s+лож|ч\.\s*л)/.test(part)) return spoon / 3;
+  if (/лож|ст\.\s*л/.test(part)) return spoon;
+  if (/чаш|круж/.test(part)) return 220;
+  if (/стакан/.test(part)) return 200;
+  if (/тарел/.test(part)) return /суп|борщ/.test(part) ? 300 : 250;
+}
+
 export function parseItem(name: string, measure = readAmount(name)): Item {
   const part = name
     .toLowerCase()
@@ -100,20 +109,7 @@ export function parseItem(name: string, measure = readAmount(name)): Item {
     f = ["голень", 52, 216, 27, 11.2, 0];
   const exact = part.match(quantity);
   const n = Number(part.match(/\d+(?:\.\d+)?/)?.[0] || 1);
-  const spoon = f?.[6] || 15;
-  const portion = /(чай[а-я]*\s+лож|ч\.\s*л)/.test(part)
-    ? spoon / 3
-    : /лож|ст\.\s*л/.test(part)
-      ? spoon
-      : /чаш|круж/.test(part)
-        ? 220
-        : /стакан/.test(part)
-          ? 200
-          : /тарел/.test(part)
-            ? /суп|борщ/.test(part)
-              ? 300
-              : 250
-            : f?.[1] || 100;
+  const portion = servingGrams(part, f?.[6]) ?? f?.[1] ?? 100;
   const g = exact
     ? Number(exact[1]) * (/^(к|л)/.test(exact[2]) ? 1000 : 1)
     : measure.kind === "suffix" ? measure.amount : n * portion;

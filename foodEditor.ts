@@ -1,4 +1,4 @@
-import { eggWeight, foodSeparator, parseItem, readAmount, type Item } from "./food";
+import { eggWeight, foodSeparator, parseItem, readAmount, servingGrams, type Item } from "./food";
 
 export type Unit = "grams" | "pieces";
 export type Product = { name: string; v: number[]; unit?: Unit; pieceWeight?: number };
@@ -23,11 +23,29 @@ export function upsertProduct(custom: Product[] = [], card: Product) {
   return [...custom.filter((p) => productKey(p.name) !== productKey(card.name)), card];
 }
 
+const endings: Record<string, string[]> = {
+  ом: ["", "о"], ем: ["", "е", "ь", "й"], ой: ["а"], ей: ["я", "ь"],
+  ами: ["ы", "и"], ями: ["и"],
+};
+
+// Формы творительного падежа расширяют только подсказки. Карточку выбирает пользователь.
+export function instrumentalKeys(query: string) {
+  const suffix = query.match(/(?:ами|ями|ом|ем|ой|ей)$/)?.[0];
+  if (!suffix) return [];
+  return endings[suffix].map((ending) => query.slice(0, -suffix.length) + ending);
+}
+
 export function matchingKeys(products: Map<string, Product>, query: string) {
   if (!query) return [];
-  return [...products.keys()].filter((key) =>
+  const matches = [...products.keys()].filter((key) =>
     key.startsWith(query) || key.includes(" " + query),
   );
+  if (!products.has(query)) {
+    for (const key of instrumentalKeys(query)) {
+      if (products.has(key) && !matches.includes(key)) matches.push(key);
+    }
+  }
+  return matches;
 }
 
 export type FoodDraft = Item & {
@@ -62,19 +80,20 @@ function applyUnit(item: FoodDraft, unit: Unit, pieceWeight = 0): FoodDraft {
 function writeAmount(items: FoodDraft[], index: number, amount: string) {
   const current = items[index];
   const raw = current.original ?? "";
-  const name = (current.card?.name ?? current.title) + " " + amount;
+  const title = current.card?.name ?? current.title;
+  const name = title + " " + amount;
   const text = current.text.replace(current.text.trim(), () => name);
   const shift = text.length - current.text.length;
   const original = raw.slice(0, current.start) + text + raw.slice(current.start + current.text.length);
   return items.map((item, i) => i === index
-    ? { ...item, name, text, original, measure: readAmount(name) }
+    ? { ...item, name, title, text, original, measure: readAmount(name) }
     : { ...item, original, start: item.start + (i > index ? shift : 0) });
 }
 
 export function configurePortion(items: FoodDraft[], name: string, unit: Unit, weight = 0, card?: Product) {
   const key = productKey(name);
   let next = items.map((item) => {
-    if (productKey(item.title) !== key || item.mode === "pending") return item;
+    if (productKey(item.card?.name ?? item.title) !== key || item.mode === "pending") return item;
     return applyUnit(card ? { ...item, card, mode: "selected" } : item, unit, weight);
   });
   items.forEach((item, i) => {
@@ -118,13 +137,14 @@ export function editNutrition(items: FoodDraft[], index: number, field: number, 
   );
 }
 
-// Подсказка заменяет только название в текущей части строки, оставляя
-// количество, разделители и соседние продукты на месте.
+// Последнее слово может быть ещё не законченным разделителем. При вводе
+// следующей буквы граница проверяется заново («с» → «со» → «соевые»).
+const connector = /\s+(?:и|с|со)(?:\s+|$)/gi;
+
 export function foodParts(raw: string, products?: Map<string, Product>) {
   const parts: { start: number; end: number; at: number; title: string; text: string;
     measure: ReturnType<typeof readAmount> }[] = [];
-  let start = 0;
-  function add(end: number) {
+  function add(start: number, end: number) {
     const text = raw.slice(start, end);
     if (!text.trim()) return;
     const name = text.trim();
@@ -132,18 +152,31 @@ export function foodParts(raw: string, products?: Map<string, Product>) {
     const at = start + text.indexOf(name) + measure.at;
     parts.push({ start, end, at, title: measure.title, text, measure });
   }
+  // Длина поиска ограничена названиями из справочника, а не длиной списка.
+  let maxJoins = 0;
+  if (products && raw.search(connector) >= 0) {
+    for (const key of products.keys())
+      maxJoins = Math.max(maxJoins, key.match(connector)?.length ?? 0);
+  }
+  let offset = 0;
   for (const segment of raw.split(foodSeparator)) {
-    const end = start + segment.length;
-    // У сохранённого названия («Пита с сыром») приоритет перед разбором союзов.
-    if (!products?.has(productKey(readAmount(segment.trim()).title))) {
-      const offset = start;
-      for (const match of segment.matchAll(/\s+(?:и|с|со)\s+/gi)) {
-        add(offset + match.index);
-        start = offset + match.index + match[0].length;
+    const joins = [...segment.matchAll(connector)];
+    let start = 0;
+    for (let i = 0; i <= joins.length; i++) {
+      // Берём самое длинное точное название, даже если за ним есть ещё одна
+      // позиция: «Пита с сыром и чай» → «Пита с сыром», «чай».
+      for (let j = Math.min(joins.length, i + maxJoins); j > i; j--) {
+        const name = segment.slice(start, joins[j]?.index).trim();
+        if (products?.has(productKey(name)) || products?.has(productKey(readAmount(name).title))) {
+          i = j;
+          break;
+        }
       }
+      const join = joins[i];
+      add(offset + start, offset + (join?.index ?? segment.length));
+      if (join) start = join.index + join[0].length;
     }
-    add(end);
-    start = end + 1;
+    offset += segment.length + 1;
   }
   return parts;
 }
@@ -153,13 +186,19 @@ export function editFood(
   previous: FoodDraft[],
   products: Map<string, Product>,
   choice?: { index: number; product: Product },
+  caret = raw.length,
 ): FoodDraft[] {
   const parts = foodParts(raw, products);
   const parsed = parts.map(({ text, measure }) => parseItem(text.trim(), measure));
-  // При вставке или удалении целой позиции сохраняем неизменный хвост списка.
+  // Сопоставляем неизменные позиции слева и справа от правки. Каретка
+  // различает удаление первой и второй порций с одинаковым названием.
+  const limit = Math.min(parsed.length, previous.length);
+  let head = 0;
+  while (head < limit && parts[head].end <= caret &&
+    parsed[head].name === previous[head].name) head++;
   let tail = 0;
   while (
-    tail < Math.min(parsed.length, previous.length) &&
+    tail < limit - head &&
     parsed[parsed.length - 1 - tail].name === previous[previous.length - 1 - tail].name
   ) tail++;
   return parsed.map((item, i) => {
@@ -172,7 +211,8 @@ export function editFood(
       (old?.mode === "custom" && old.v.length > 0);
     const draft = { ...item, title, start, text, original: raw, measure, requiresChoice };
     const sameMeasure = old?.measure.kind === measure.kind && old?.measure.amount === measure.amount;
-    if (old && !chosen && old.text === text) return { ...old, start, original: raw };
+    if (old && !chosen && old.text.trim() === text.trim())
+      return { ...old, start, text, original: raw };
     if (old && (requiresChoice || !old.estimated) && (!measure.kind || sameMeasure)) {
       draft.g = old.g;
       draft.estimated = old.estimated;
@@ -197,6 +237,12 @@ export function editFood(
     }
     const exact = products.get(key);
     if (exact) return bind({ ...draft, mode: "auto", card: exact, v: exact.v });
+    // При вставке или ручном вводе без выбора подсказки у позиции может
+    // не быть предыдущей карточки. Одного знакомого слова в названии мало.
+    if (key.includes(" ") && !servingGrams(key) &&
+      key.split(" ").some((word) => products.has(productKey(word)))) {
+      return bind({ ...draft, mode: "custom", v: [] });
+    }
     return bind({ ...draft, mode: item.v.length ? "auto" : "custom" });
   });
 }
@@ -205,7 +251,7 @@ export function saveFood(items: FoodDraft[], custom: Product[] = []) {
   const products = catalog(custom);
   let updated = custom;
   const food = items.map(({ title, mode, name, g, v, original, estimated, pieces, pieceWeight, unit, card }) => {
-    const key = productKey(title);
+    const key = productKey(card?.name ?? title);
     const existing = products.get(key);
     if (key && ((mode === "custom" && !existing) ||
       (unit === "pieces" && !existing?.pieceWeight))) {

@@ -19,7 +19,7 @@ import {
 import { total, type Item } from "./food";
 import {
   catalog, changeCount, configurePortion, editFood, editNutrition,
-  foodParts, matchingKeys, productKey, saveFood, upsertProduct,
+  foodParts, instrumentalKeys, matchingKeys, productKey, saveFood, upsertProduct,
   type FoodDraft, type Product,
 } from "./foodEditor";
 import { FoodPortion, Macros, NutritionFields, PortionEditor, ProductCard, UnitFields } from "./ProductCard";
@@ -520,19 +520,22 @@ function FoodInput({
     // Полное удаление названия при замене текста не должно обнулять вес.
     if (!next.trim() && items.length === 1)
       cleared.current = [{ ...items[0], text: "", v: [] }];
-    change(editFood(next, items.length ? items : cleared.current, products));
+    change(editFood(next, items.length ? items : cleared.current, products, undefined, position ?? next.length));
     if (next.trim()) cleared.current = [];
     write(next);
     search(position);
   }
   function choose(product: Product) {
-    const next = value.slice(0, part.at) + product.name +
+    // Сохраняем введённую форму слова («с сыром»), а в записи — название карточки.
+    const keepForm = !products.has(query) && instrumentalKeys(query).includes(productKey(product.name));
+    const title = keepForm ? part.title : product.name;
+    const next = value.slice(0, part.at) + title +
       value.slice(part.at + part.title.length);
     change(editFood(next, items, products, { index: active, product }));
     write(next);
     search(null);
     input.current?.focus();
-    selection.current = part.at + product.name.length;
+    selection.current = part.at + title.length;
   }
   return (
     <>
