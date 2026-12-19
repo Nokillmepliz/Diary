@@ -20,11 +20,33 @@ export function matchingKeys(products: Map<string, Product>, query: string) {
 
 export type FoodDraft = Item & {
   title: string;
+  // Текст формы хранится только до сохранения. Пустые ккал означают авторасчёт.
+  nutrition?: string[];
   // После выбора больше не применяем эвристику распознавания к этой позиции.
   requiresChoice?: boolean;
   text: string;
   mode: "auto" | "selected" | "pending" | "custom";
 };
+
+export function editNutrition(items: FoodDraft[], index: number, field: number, raw: string) {
+  const current = items[index];
+  const nutrition = current.nutrition?.slice() ?? ["", "", "", ""];
+  nutrition[field] = raw;
+  const v: number[] = [];
+  nutrition.forEach((text, i) => {
+    const n = Number(text.replace(",", "."));
+    if (text && Number.isFinite(n) && n >= 0) v[i] = n;
+  });
+  const [, protein, fat, carbs] = v;
+  if (!nutrition[0] && [protein, fat, carbs].every(Number.isFinite)) {
+    v[0] = Number((4 * protein + 9 * fat + 4 * carbs).toFixed(6));
+  }
+  return items.map((item) =>
+    item.mode === "custom" && foodKey(item.title) === foodKey(current.title)
+      ? { ...item, nutrition, v }
+      : item,
+  );
+}
 
 // Подсказка заменяет только название в текущей части строки, оставляя
 // количество, разделители и соседние продукты на месте.
@@ -82,7 +104,7 @@ export function editFood(
     }
     if (chosen) return { ...draft, mode: "selected", v: chosen.v };
     if (old && (old.text === text || (old.title === title && !sameMeasure)))
-      return { ...draft, mode: old.mode, v: old.v };
+      return { ...draft, mode: old.mode, v: old.v, nutrition: old.nutrition };
 
     const key = foodKey(title);
     if (requiresChoice) {

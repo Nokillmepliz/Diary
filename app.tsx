@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { total, type Item } from "./food";
 import {
-  catalog, editFood, foodKey, foodParts, matchingKeys, saveFood,
+  catalog, editFood, editNutrition, foodKey, foodParts, matchingKeys, saveFood,
   type FoodDraft, type Product,
 } from "./foodEditor";
 import { normalizeWeight, WeightInput } from "./WeightInput";
@@ -412,30 +412,10 @@ function App() {
                     {a.mode === "custom" && (
                       <>
                         <p>Нет в справочнике, укажите КБЖУ на 100 грамм</p>
-                        <div className="row">
-                          {["ккал", "Б", "Ж", "У"].map((l, j) => (
-                            <input
-                              key={l}
-                              required
-                              placeholder={l}
-                              type="number"
-                              step="any"
-                              min="0"
-                              value={a.v[j] ?? ""}
-                              onChange={(e) => {
-                                const v = a.v.slice();
-                                if (e.target.value === "") delete v[j];
-                                else v[j] = +e.target.value;
-                                list(
-                                  items.map((x) =>
-                                    x.mode === "custom" && foodKey(x.title) === foodKey(a.title)
-                                      ? { ...x, v } : x,
-                                  ),
-                                );
-                              }}
-                            />
-                          ))}
-                        </div>
+                        <NutritionFields
+                          item={a}
+                          onEdit={(field, raw) => list(editNutrition(items, i, field, raw))}
+                        />
                       </>
                     )}
                   </div>
@@ -463,6 +443,45 @@ function App() {
     </main>
   );
 }
+function NutritionFields({
+  item,
+  onEdit,
+}: {
+  item: FoodDraft;
+  onEdit: (field: number, raw: string) => void;
+}) {
+  const [editingKcal, setEditingKcal] = state(false);
+  const auto = !item.nutrition?.[0];
+  const estimate = auto && item.v[0] != null ? String(item.v[0]).replace(".", ",") : "";
+  return (
+    <>
+      <div className="row nutrition-fields">
+        {["ккал", "Белки", "Жиры", "Углеводы"].map((name, i) => (
+          <span key={name}>
+            <small>{i === 0 && estimate ? "≈ ккал" : name}</small>
+            <input
+              aria-label={name}
+              inputMode="decimal"
+              pattern="[0-9]+([.,][0-9]+)?"
+              required={i !== 0}
+              placeholder={i === 0 ? estimate || "Авто" : "г"}
+              value={i === 0 && estimate && !editingKcal ? estimate : item.nutrition?.[i] ?? ""}
+              onFocus={() => i === 0 && setEditingKcal(true)}
+              onBlur={() => i === 0 && setEditingKcal(false)}
+              onChange={(e) => onEdit(i, e.target.value)}
+            />
+          </span>
+        ))}
+      </div>
+      <small>
+        {auto
+          ? "Калорийность считаем по БЖУ. Можно ввести значение с упаковки."
+          : "Очистите поле ккал, чтобы вернуть расчёт по БЖУ."}
+      </small>
+    </>
+  );
+}
+
 function FoodInput({
   days,
   custom,

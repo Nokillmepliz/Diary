@@ -374,6 +374,24 @@ form .line {
   border: 0;
   padding: 0.4rem 0;
 }
+.nutrition-fields {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr 1fr 1.1fr;
+  margin: 1rem 0 0.6rem;
+}
+.nutrition-fields > span {
+  min-width: 0;
+}
+.nutrition-fields input[inputmode="decimal"] {
+  width: 100%;
+  margin-top: 0.4rem;
+  padding-inline: 0.7rem;
+}
+@media (max-width: 380px) {
+  .nutrition-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .submit {
   padding: 1.4rem;
   margin-top: 1rem;

@@ -161,6 +161,93 @@ test("Повтор одного нового продукта создаёт о�
   expect(data.days[data.start].food.map((x) => x.g)).toEqual([120, 80]);
 });
 
+test("Ккал по БЖУ, пересчёт порции и повторный выбор сохранённой карточки", async ({ page }, info) => {
+  await input(page).fill("Котлет");
+  await option(page, "Котлета").click();
+  await input(page).pressSequentially(" карден блю");
+  await expect(grams(page)).toHaveValue("100");
+  const calories = page.getByLabel("ккал", { exact: true });
+  const fat = page.getByLabel("Жиры");
+  await page.getByLabel("Белки").pressSequentially("17,0");
+  await fat.pressSequentially("20.3");
+  await expect(calories).toHaveValue("");
+  await save(page).click();
+  await expect(page.getByRole("combobox")).toBeVisible();
+  await page.getByLabel("Углеводы").pressSequentially("16,9");
+  await expect(calories).toHaveValue("318,3");
+  await kcal(page, 318);
+  await fat.fill("21,3");
+  await expect(calories).toHaveValue("327,3");
+  await fat.fill("");
+  await expect(calories).toHaveValue("");
+  await fat.fill("20,3");
+  await fat.blur();
+  await page.locator("form").screenshot({ path: info.outputPath("calories.png") });
+  await grams(page).fill("200");
+  await expect(calories).toHaveValue("318,3");
+  await kcal(page, 637);
+  await save(page).click();
+  await page.reload();
+  await expect(page.locator(".macros b")).toHaveText(["34 г", "41 г", "34 г"]);
+  const data = await book(page);
+  const name = "Котлета карден блю";
+  const v = [318.3, 17, 20.3, 16.9];
+  expect(data.products).toEqual([{ name, v }]);
+  expect(data.days[data.start].food[0]).toMatchObject({ name, g: 200, v });
+  await open(page);
+  await input(page).fill("Котлет");
+  await option(page, name).click();
+  await grams(page).fill("100");
+  await kcal(page, 318);
+});
+
+test("Калорийность с упаковки имеет приоритет до очистки поля", async ({ page }) => {
+  await input(page).fill("Пита");
+  const calories = page.getByLabel("ккал", { exact: true });
+  await page.getByLabel("Белки").fill("10");
+  await page.getByLabel("Жиры").fill("0");
+  await page.getByLabel("Углеводы").fill("40");
+  await kcal(page, 200);
+  await calories.pressSequentially("210,5");
+  await page.getByLabel("Белки").fill("12");
+  await expect(calories).toHaveValue("210,5");
+  await kcal(page, 211);
+  await calories.fill("");
+  await kcal(page, 208);
+  await page.getByLabel("Жиры").fill("2");
+  await expect(calories).toHaveValue("226");
+  await calories.fill("0");
+  await kcal(page, 0);
+  await calories.fill("225.5");
+  await grams(page).fill("200");
+  await kcal(page, 451);
+  await save(page).click();
+  await page.reload();
+  expect((await book(page)).products[0].v).toEqual([225.5, 12, 2, 40]);
+});
+
+test("Авторасчёт не затрагивает соседние позиции и сбрасывается при переименовании", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await input(page).fill("50 г Пита, 150 г пита, 100 г яблоко");
+  for (const [name, value] of [["Белки", "0"], ["Жиры", "0"], ["Углеводы", "25"]])
+    await page.getByLabel(name).first().fill(value);
+  await kcal(page, 252);
+  const calories = page.getByLabel("ккал", { exact: true });
+  await expect(calories.last()).toHaveValue("100");
+  await input(page).fill("50 г Пита, 150 г пита, 100 г яблоко, Пита особая");
+  await expect(calories.first()).toHaveValue("100");
+  await expect(calories.last()).toHaveValue("");
+  await page.getByLabel("Белки").last().fill("1");
+  await page.getByLabel("Жиры").last().fill("2");
+  await page.getByLabel("Углеводы").last().fill("3");
+  await expect(calories.last()).toHaveValue("34");
+  await kcal(page, 286);
+  await input(page).fill("50 г Пита, 150 г пита, 100 г яблоко, Пита особая новая");
+  await expect(calories.last()).toHaveValue("");
+  await kcal(page, 252);
+  expect(await page.locator("form").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
 test("Правка в середине списка не затрагивает соседей и старые записи", async ({ page }) => {
   const data = await book(page);
   const old = { name: "Картофель фри", g: 180, v: [85, 2, 0, 19] };
