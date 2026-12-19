@@ -18,9 +18,11 @@ import {
 } from "lucide-react";
 import { total, type Item } from "./food";
 import {
-  catalog, editFood, editNutrition, foodKey, foodParts, matchingKeys, saveFood,
+  catalog, changeCount, configurePortion, editFood, editNutrition,
+  foodParts, matchingKeys, productKey, saveFood, upsertProduct,
   type FoodDraft, type Product,
 } from "./foodEditor";
+import { FoodPortion, NutritionFields, ProductCard, UnitFields } from "./ProductCard";
 import { normalizeWeight, WeightInput } from "./WeightInput";
 import { ExerciseList } from "./ExerciseList";
 const key = "quiet-day-v1";
@@ -57,6 +59,7 @@ function App() {
     [date, go] = state(today),
     [modal, show] = state(""),
     [error, fail] = state(false),
+    [product, configure] = state<Product | null | undefined>(undefined),
     [items, list] = state<FoodDraft[]>([]);
   function save(b: Book) {
     set(b);
@@ -91,6 +94,16 @@ function App() {
   }
   function updateExercises(names: string[]) {
     update({ names }, date === today() ? names : b.names);
+  }
+  function saveProduct(card: Product) {
+    const products = upsertProduct(b.products, card);
+    save({ ...b, products });
+    if (product) {
+      list(configurePortion(items, card.name, card.unit ?? "grams", card.pieceWeight, card));
+    } else {
+      list(editFood(card.name, [], catalog(products), { index: 0, product: card }));
+    }
+    configure(undefined);
   }
   const [k, p, f, c] = total(d.food),
     left = +b.kcal - k;
@@ -242,8 +255,9 @@ function App() {
             <div className="line" key={i}>
               <span title={a.original}>{a.name}</span>
               <small>
+                {a.pieces != null && a.pieces + " шт. · "}
                 {a.estimated ? "≈ " : ""}
-                {a.g} г
+                {a.g.toLocaleString("ru-RU")} г
               </small>
               <span className="end">{total([a])[0]} ккал</span>
               <button
@@ -303,7 +317,12 @@ function App() {
         </section>
       </div>
       <footer>Тихий день · v{version}</footer>
-      {(modal || !book) && (
+      {product !== undefined ? (
+        <div className="shade">
+          <ProductCard product={product} products={b.products}
+            onClose={() => configure(undefined)} onSave={saveProduct} />
+        </div>
+      ) : (modal || !book) && (
         <div className="shade">
           <form
             key={modal}
@@ -319,7 +338,8 @@ function App() {
                 if (!book) next.days[date] = { ...d, weight: data.initial };
                 save(next);
               } else if (modal === "food") {
-                if (items.some((item) => item.mode === "pending")) return;
+                if (!items.length || items.some((item) => item.mode === "pending" ||
+                  (item.unit === "pieces" && !item.pieceWeight))) return;
                 const { food, products } = saveFood(items, b.products);
                 update({ food: d.food.concat(food) }, b.names, products);
               } else {
@@ -380,32 +400,25 @@ function App() {
             ) : modal === "food" ? (
               <>
                 <FoodInput days={b.days} custom={b.products} items={items} change={list} />
-                <p>
-                  Разделяйте продукты запятыми. Вес примерный, для круп и
-                  макарон — в готовом виде.
-                </p>
+                {!items.length && (
+                  <>
+                    <p>Разделяйте продукты запятыми. Вес примерный, для круп и макарон — в готовом виде.</p>
+                    <button type="button" onClick={() => configure(null)}>
+                      <Plus /> Новый продукт
+                    </button>
+                  </>
+                )}
                 {items.map((a, i) => (
-                  <div key={i}>
-                    <label className="line">
-                      {a.name}
-                      <input
-                        type="number"
-                        min=".1"
-                        step="any"
-                        required
-                        value={a.g || ""}
-                        onChange={(e) =>
-                          list(
-                            items.map((x, j) =>
-                              i === j
-                                ? { ...x, estimated: false, g: +e.target.value }
-                                : x,
-                            ),
-                          )
-                        }
-                      />
-                      г
-                    </label>
+                  <div className="food-portion" key={i}>
+                    <FoodPortion item={a} onSettings={configure}
+                      onCount={(count) => list(changeCount(items, i, count))}
+                      onGrams={(g) => list(items.map((x, j) =>
+                        i === j ? { ...x, estimated: false, g } : x))}
+                    />
+                    {(a.mode === "custom" || (a.pieces != null && !a.card?.pieceWeight)) && (
+                      <UnitFields name={a.title} unit={a.unit ?? "grams"} weight={a.pieceWeight}
+                        onChange={(unit, weight) => list(configurePortion(items, a.title, unit, weight))} />
+                    )}
                     {a.mode === "pending" && (
                       <p>Выберите продукт из подсказок.</p>
                     )}
@@ -435,50 +448,13 @@ function App() {
               disabled={modal === "food" && (!items.length || items.some((x) => x.mode === "pending"))}
             >
               <Check />
-              {book ? "Сохранить" : "Открыть дневник"}
+              {!book ? "Открыть дневник" : modal === "food" && items.some((x) => x.pieces != null)
+                ? "Добавить в дневник" : "Сохранить"}
             </button>
           </form>
         </div>
       )}
     </main>
-  );
-}
-function NutritionFields({
-  item,
-  onEdit,
-}: {
-  item: FoodDraft;
-  onEdit: (field: number, raw: string) => void;
-}) {
-  const [editingKcal, setEditingKcal] = state(false);
-  const auto = !item.nutrition?.[0];
-  const estimate = auto && item.v[0] != null ? String(item.v[0]).replace(".", ",") : "";
-  return (
-    <>
-      <div className="row nutrition-fields">
-        {["ккал", "Белки", "Жиры", "Углеводы"].map((name, i) => (
-          <span key={name}>
-            <small>{i === 0 && estimate ? "≈ ккал" : name}</small>
-            <input
-              aria-label={name}
-              inputMode="decimal"
-              pattern="[0-9]+([.,][0-9]+)?"
-              required={i !== 0}
-              placeholder={i === 0 ? estimate || "Авто" : "г"}
-              value={i === 0 && estimate && !editingKcal ? estimate : item.nutrition?.[i] ?? ""}
-              onFocus={() => i === 0 && setEditingKcal(true)}
-              onBlur={() => i === 0 && setEditingKcal(false)}
-              onChange={(e) => onEdit(i, e.target.value)}
-            />
-          </span>
-        ))}
-      </div>
-      <small>
-        {auto
-          ? "Калорийность считаем по БЖУ. Можно ввести значение с упаковки."
-          : "Очистите поле ккал, чтобы вернуть расчёт по БЖУ."}
-      </small>
-    </>
   );
 }
 
@@ -493,7 +469,7 @@ function FoodInput({
   items: FoodDraft[];
   change: (a: FoodDraft[]) => void;
 }) {
-  const [value, write] = state(""),
+  const [typed, write] = state(""),
     [index, select] = state(0),
     [caret, setCaret] = state<number | null>(null);
   const input = React.useRef<HTMLInputElement>(null);
@@ -509,18 +485,20 @@ function FoodInput({
     const map = new Map<string, number>();
     for (const day of Object.values(days))
       for (const item of day.food) {
-        const name = foodKey(foodParts(item.name)[0]?.title ?? item.name);
+        const name = productKey(foodParts(item.name, products)[0]?.title ?? item.name);
         map.set(name, (map.get(name) || 0) + 1);
       }
     return map;
-  }, [days]);
-  const parts = foodParts(value);
+  }, [days, products]);
+  const value = items[0]?.original ?? typed;
+  const parts = foodParts(value, products);
   const active = parts.findIndex((part) =>
     caret !== null && caret >= part.start && caret <= part.end,
   );
   const part = parts[active];
-  const query = foodKey(part?.title ?? "");
-  const matches = items[active]?.mode !== "selected"
+  const query = productKey(part?.title ?? "");
+  const matches = items[active]?.mode !== "selected" &&
+    !(part?.measure.kind && items[active]?.card)
     ? matchingKeys(products, query)
         .sort((a, b) => Number(b === query) - Number(a === query) ||
           (counts.get(b) || 0) - (counts.get(a) || 0))

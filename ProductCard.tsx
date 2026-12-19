@@ -1,0 +1,197 @@
+import React, { useState as state } from "react";
+import { Check, Minus, Plus, Settings2, Sprout, X } from "lucide-react";
+import { foodSeparator } from "./food";
+import {
+  catalog, changeNutrient, productKey,
+  type FoodDraft, type Nutrition, type Product, type Unit,
+} from "./foodEditor";
+
+export function NutritionFields({
+  item,
+  onEdit,
+  readOnly,
+}: {
+  item: Nutrition;
+  readOnly?: boolean;
+  onEdit?: (field: number, raw: string) => void;
+}) {
+  const [editingKcal, setEditingKcal] = state(false);
+  const auto = !readOnly && !item.nutrition?.[0];
+  const estimate = auto && item.v[0] != null ? String(item.v[0]).replace(".", ",") : "";
+  return (
+    <>
+      <div className="row nutrition-fields">
+        {["ккал", "Белки", "Жиры", "Углеводы"].map((name, i) => (
+          <span key={name}>
+            <small>{i === 0 && estimate ? "≈ ккал" : name}</small>
+            <input
+              aria-label={name}
+              inputMode="decimal"
+              pattern="[0-9]+([.,][0-9]+)?"
+              readOnly={readOnly}
+              required={!readOnly && i !== 0}
+              placeholder={i === 0 ? estimate || "Авто" : "г"}
+              value={readOnly ? String(item.v[i]).replace(".", ",") :
+                i === 0 && estimate && !editingKcal ? estimate : item.nutrition?.[i] ?? ""}
+              onFocus={() => i === 0 && setEditingKcal(true)}
+              onBlur={() => i === 0 && setEditingKcal(false)}
+              onChange={(e) => onEdit?.(i, e.target.value)}
+            />
+          </span>
+        ))}
+      </div>
+      {!readOnly && <small>
+        {auto
+          ? "Калорийность считаем по БЖУ. Можно ввести значение с упаковки."
+          : "Очистите поле ккал, чтобы вернуть расчёт по БЖУ."}
+      </small>}
+    </>
+  );
+}
+
+export function UnitFields({ name, unit, weight, onChange }: {
+  name: string;
+  unit: Unit;
+  weight?: number;
+  onChange: (unit: Unit, weight: number) => void;
+}) {
+  const [draft, setDraft] = state<string | null>(null);
+  return (
+    <div className="unit-fields">
+      <div role="group" aria-label="Как считать порцию?">
+        Как считать порцию?
+        <div className="unit-switch">
+          {(["grams", "pieces"] as const).map((value) => (
+            <button type="button" key={value} aria-pressed={unit === value}
+              onClick={() => onChange(value, weight ?? 0)}>
+              {value === "grams" ? "В граммах" : "В штуках"}
+            </button>
+          ))}
+        </div>
+      </div>
+      {unit === "pieces" && (
+        <label className="line">
+          <span>
+            Вес одной штуки
+            {productKey(name) === "яйцо" && <small>Без скорлупы</small>}
+          </span>
+          <input
+            aria-label="Вес одной штуки"
+            inputMode="decimal"
+            required
+            pattern="[0-9]+([.,][0-9]+)?"
+            placeholder="—"
+            value={draft ?? (weight ? String(weight).replace(".", ",") : "")}
+            onChange={(e) => {
+              const text = e.target.value;
+              const n = Number(text.replace(",", "."));
+              const valid = Number.isFinite(n) && n > 0;
+              e.target.setCustomValidity(valid ? "" : "Укажите вес больше нуля");
+              setDraft(text);
+              onChange("pieces", valid ? n : 0);
+            }}
+            onBlur={() => setDraft(null)}
+          />
+          г
+        </label>
+      )}
+    </div>
+  );
+}
+
+export function ProductCard({ product, products, onSave, onClose }: {
+  product: Product | null;
+  products?: Product[];
+  onSave: (card: Product) => void;
+  onClose: () => void;
+}) {
+  const [name, rename] = state(product?.name ?? "");
+  const [unit, setUnit] = state<Unit>(product?.unit ?? "grams");
+  const [weight, setWeight] = state(product?.pieceWeight ?? 0);
+  const [values, setValues] = state<Nutrition>({ v: product?.v ?? [] });
+  const duplicate = !product && catalog(products).has(productKey(name));
+  const multiple = !product && foodSeparator.test(name);
+  return (
+    <form onSubmit={(e) => {
+      e.preventDefault();
+      if (!name.trim() || duplicate || multiple || (unit === "pieces" && !weight)) return;
+      onSave({
+        name: name.trim(), v: values.v, unit,
+        ...(unit === "pieces" ? { pieceWeight: weight } : {}),
+      });
+    }}>
+      <h2>
+        <Sprout /> {product ? "Карточка продукта" : "Новый продукт"}
+        <button type="button" aria-label="Закрыть карточку" onClick={onClose}><X /></button>
+      </h2>
+      <label className="product-name">
+        Название
+        <input required autoFocus={!product} readOnly={!!product} value={name}
+          onChange={(e) => rename(e.target.value)} />
+      </label>
+      {duplicate && <small role="alert">Продукт уже есть в справочнике. Выберите его в подсказках.</small>}
+      {multiple && <small role="alert">Введите одно название без разделителей списка.</small>}
+      <UnitFields name={name} unit={unit} weight={weight}
+        onChange={(next, grams) => { setUnit(next); setWeight(grams); }} />
+      <div>
+        КБЖУ на 100 г
+        <NutritionFields item={values} readOnly={!!product}
+          onEdit={(field, raw) => setValues(changeNutrient(values, field, raw))} />
+      </div>
+      <button className="primary submit" disabled={duplicate || multiple || !name.trim()}>
+        <Check /> Сохранить продукт
+      </button>
+    </form>
+  );
+}
+
+export function FoodPortion({ item, onSettings, onCount, onGrams }: {
+  item: FoodDraft;
+  onSettings: (card: Product) => void;
+  onCount: (count: number) => void;
+  onGrams: (grams: number) => void;
+}) {
+  const { card, pieces, pieceWeight, g } = item;
+  const title = card?.name || item.title || item.name;
+  return (
+    <>
+      <div className="portion">
+        <span className="portion-title">
+          {title}
+          {card && (
+            <button type="button" className="edit-unit" aria-label={"Настроить продукт " + title}
+              title="Как считать порцию?" onClick={() => onSettings(card)}>
+              <Settings2 />
+            </button>
+          )}
+        </span>
+        {pieces == null ? (
+          <label className="line">
+            <input type="number" min=".1" step="any" required
+              aria-label={"Вес порции " + title} value={g || ""}
+              onChange={(e) => onGrams(+e.target.value)} />
+            г
+          </label>
+        ) : (
+          <div className="piece-count">
+            <button type="button" aria-label="Уменьшить количество" disabled={pieces <= 1}
+              onClick={() => onCount(Math.max(1, pieces - 1))}><Minus /></button>
+            <label>
+              <input aria-label={"Количество " + title} type="number" inputMode="numeric"
+                required min="1" step="1" value={pieces || ""}
+                onChange={(e) => onCount(+e.target.value)} />
+              шт.
+            </label>
+            <button type="button" aria-label="Увеличить количество"
+              onClick={() => onCount(Math.max(1, pieces + 1))}><Plus /></button>
+          </div>
+        )}
+      </div>
+      {pieces != null && !!pieceWeight && pieces > 0 && (
+        <small className="portion-weight">
+          {pieces} × {pieceWeight.toLocaleString("ru-RU")} г = {g.toLocaleString("ru-RU")} г
+        </small>
+      )}
+    </>
+  );
+}

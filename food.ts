@@ -1,5 +1,6 @@
+export const eggWeight = 50;
 const foods: [string, number, number, number, number, number, number?][] = [
-  ["яй|яиц", 55, 155, 13, 11, 1],
+  ["яй|яиц", eggWeight, 155, 13, 11, 1],
   ["майонез", 20, 620, 1, 67, 3, 20],
   ["макарон|паст[ау]|спагет", 180, 150, 5, 1, 30],
   ["греч", 180, 110, 4, 1, 21, 25],
@@ -41,72 +42,87 @@ export type Item = {
   estimated?: boolean;
   name: string;
   g: number;
+  pieces?: number;
+  pieceWeight?: number;
   v: number[];
 };
-export const foodSeparator = /(?<!\d),|,(?!\d)|[;+\n]|\s+(?:и|с|со)\s+/gi;
-export const quantity = /(\d+(?:[.,]\d+)?)\s*(килограмм[а-я]*|кг|грамм[а-я]*|гр?|мл|миллилитр[а-я]*|литр[а-я]*|л)(?![а-яё])/i;
+export const foodSeparator = /(?<!\d),|,(?!\d)|[;+\n]/;
+const quantity = /(\d+(?:[.,]\d+)?)\s*(килограмм[а-я]*|кг|грамм[а-я]*|гр?|мл|миллилитр[а-я]*|литр[а-я]*|л)(?![а-яё])/i;
 
-export function parse(raw: string): Item[] {
-  const numbers: Record<string, number> = {
-    один: 1,
-    одна: 1,
-    одно: 1,
-    одну: 1,
-    две: 2,
-    два: 2,
-    пару: 2,
-    три: 3,
-    четыре: 4,
-    пять: 5,
-    шесть: 6,
-    семь: 7,
-    восемь: 8,
-    девять: 9,
-    десять: 10,
-    полторы: 1.5,
-    полтора: 1.5,
-    половину: 0.5,
+const numbers: Record<string, number> = {
+  один: 1,
+  одна: 1,
+  одно: 1,
+  одну: 1,
+  две: 2,
+  два: 2,
+  пару: 2,
+  три: 3,
+  четыре: 4,
+  пять: 5,
+  шесть: 6,
+  семь: 7,
+  восемь: 8,
+  девять: 9,
+  десять: 10,
+  полторы: 1.5,
+  полтора: 1.5,
+  половину: 0.5,
+};
+
+// Количество не входит в название карточки. Граммы и штуки можно указать
+// с любой стороны, а число без единицы уточняется по карточке продукта.
+export function readAmount(name: string) {
+  const measured = name.match(quantity);
+  const counted = name.match(/(\d+(?:[.,]\d+)?)\s*ш(?:т(?:ук[аи]?)?)?\.?(?![а-яё])/i);
+  const prefix = name.match(/^(\d+(?:[.,]\d+)?|[а-яё]+)(?=\s)/i);
+  const suffix = name.match(/(?:^|\s)(\d+(?:[.,]\d+)?)$/);
+  const leading = prefix && (/^\d/.test(prefix[1]) || numbers[prefix[1].toLowerCase()]);
+  const match = measured ?? counted ?? suffix ?? (leading ? prefix : null);
+  if (!match || (match.index !== 0 && !name.endsWith(match[0])))
+    return { title: name, at: 0 };
+  const before = match.index === 0;
+  const title = (before ? name.slice(match[0].length) : name.slice(0, match.index)).trim();
+  const amount = numbers[match[1].toLowerCase()] ?? Number(match[1].replace(",", "."));
+  const kind = measured ? "grams" : counted ? "pieces" : before ? "prefix" : "suffix";
+  return { title, at: name.indexOf(title, before ? match[0].length : 0), amount, kind };
+}
+
+export function parseItem(name: string, measure = readAmount(name)): Item {
+  const part = name
+    .toLowerCase()
+    .replace(/(\d),(\d)/g, "$1.$2")
+    .replace(/[а-яё]+/g, (w) => String(numbers[w] ?? w));
+  let f = foods.find((a) =>
+    new RegExp("(^|[^а-яё])(" + a[0] + ")").test(part),
+  );
+  if (/курин[а-я]*.*(ножк|ног[ауи]|голен)|голен/.test(part))
+    f = ["голень", 52, 216, 27, 11.2, 0];
+  const exact = part.match(quantity);
+  const n = Number(part.match(/\d+(?:\.\d+)?/)?.[0] || 1);
+  const spoon = f?.[6] || 15;
+  const portion = /(чай[а-я]*\s+лож|ч\.\s*л)/.test(part)
+    ? spoon / 3
+    : /лож|ст\.\s*л/.test(part)
+      ? spoon
+      : /чаш|круж/.test(part)
+        ? 220
+        : /стакан/.test(part)
+          ? 200
+          : /тарел/.test(part)
+            ? /суп|борщ/.test(part)
+              ? 300
+              : 250
+            : f?.[1] || 100;
+  const g = exact
+    ? Number(exact[1]) * (/^(к|л)/.test(exact[2]) ? 1000 : 1)
+    : measure.kind === "suffix" ? measure.amount : n * portion;
+  return {
+    name,
+    estimated: !exact && measure.kind !== "suffix",
+    g: Math.round(g * 10) / 10,
+    v: f ? (f.slice(2, 6) as number[]) : [],
   };
-  return raw
-    .split(foodSeparator)
-    .filter((x) => x.trim())
-    .map((name) => {
-      const part = name
-        .toLowerCase()
-        .replace(/(\d),(\d)/g, "$1.$2")
-        .replace(/[а-яё]+/g, (w) => String(numbers[w] ?? w));
-      let f = foods.find((a) =>
-        new RegExp("(^|[^а-яё])(" + a[0] + ")").test(part),
-      );
-      if (/курин[а-я]*.*(ножк|ног[ауи]|голен)|голен/.test(part))
-        f = ["голень", 52, 216, 27, 11.2, 0];
-      const exact = part.match(quantity);
-      const n = Number(part.match(/\d+(?:\.\d+)?/)?.[0] || 1);
-      const spoon = f?.[6] || 15;
-      const portion = /(чай[а-я]*\s+лож|ч\.\s*л)/.test(part)
-        ? spoon / 3
-        : /лож|ст\.\s*л/.test(part)
-          ? spoon
-          : /чаш|круж/.test(part)
-            ? 220
-            : /стакан/.test(part)
-              ? 200
-              : /тарел/.test(part)
-                ? /суп|борщ/.test(part)
-                  ? 300
-                  : 250
-                : f?.[1] || 100;
-      const g = exact
-        ? Number(exact[1]) * (/^(к|л)/.test(exact[2]) ? 1000 : 1)
-        : n * portion;
-      return {
-        name: name.trim(),
-        original: raw,
-        estimated: !exact,
-        g: Math.round(g * 10) / 10,
-        v: f ? (f.slice(2, 6) as number[]) : [],
-      };
-    });
 }
 export const total = (a: Item[]) =>
   [0, 1, 2, 3].map((i) =>
