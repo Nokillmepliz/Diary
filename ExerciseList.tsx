@@ -19,6 +19,9 @@ type Drag = {
   rows: DOMRect[];
 };
 
+// В aria-describedby пробел разделяет идентификаторы, в названии он допустим.
+const previousId = (name: string) => "previous-" + encodeURIComponent(name);
+
 export function ExerciseList({ names, reps, completed = [], previous, onToggle, onNames, onReps }: Props) {
   const list = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -158,7 +161,7 @@ export function ExerciseList({ names, reps, completed = [], previous, onToggle, 
             <span>
               <span className="exercise-name">{name}</span>
               {previous.has(name) && (
-                <small className="previous-reps" id={"previous-" + name}>
+                <small className="previous-reps" id={previousId(name)}>
                   В прошлый раз: {previous.get(name)}
                 </small>
               )}
@@ -174,7 +177,7 @@ export function ExerciseList({ names, reps, completed = [], previous, onToggle, 
             </button>
             <input
               aria-label={name}
-              aria-describedby={previous.has(name) ? "reps-heading previous-" + name : "reps-heading"}
+              aria-describedby={previous.has(name) ? "reps-heading " + previousId(name) : "reps-heading"}
               type="number"
               min="0"
               placeholder="—"

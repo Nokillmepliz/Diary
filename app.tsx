@@ -83,7 +83,6 @@ function previousReps(days: Book["days"], date: string, names: string[]) {
   const result = new Map<string, string>();
   for (const name of names) {
     const lowerName = name.toLowerCase();
-    if (lowerName !== "приседания" && lowerName !== "отжимания") continue;
     // Дни можно заполнить задним числом, поэтому порядок ключей не задаёт хронологию.
     let latest = "";
     for (const day in days) {

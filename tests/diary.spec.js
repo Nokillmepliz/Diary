@@ -227,6 +227,52 @@ async function loadExerciseHistory(page, history) {
   return data;
 }
 
+test("История разминки и своего упражнения не зависит от плана, позиции и регистра", async ({ page }, info) => {
+  const warmup = "махи руками круговые";
+  const custom = "Тяга резинки к поясу";
+  const press = "Пресс";
+  const before = await loadExerciseHistory(page, [
+    ["2026-12-19", [custom, warmup], { [custom]: "5", [warmup]: "10" }, [warmup, custom]],
+    ["2026-12-20", [warmup, custom], { [warmup]: "12", [custom]: "8" }, [custom]],
+    ["2026-12-21", [press, warmup], { [press]: "17", [warmup]: "14" }, [press]],
+    ["2026-12-22", [press, warmup], { [press]: "20", [warmup]: "30" }, [press, warmup]],
+  ]);
+  const date = page.locator('input[type="date"]');
+  await date.fill("2026-12-21");
+  const manual = custom.toUpperCase();
+  await addExercise(page, manual, "6");
+  await expect(historyHint(page, warmup)).toHaveText("В прошлый раз: 10");
+  await expect(historyHint(page, manual)).toHaveText("В прошлый раз: 8");
+  await expect(historyHint(page, press)).toHaveCount(0);
+  await expect(repeats(page, warmup)).toHaveAccessibleDescription("Повторы В прошлый раз: 10");
+  await expect(repeats(page, warmup)).toHaveValue("14");
+  await expect(repeats(page, manual)).toHaveValue("6");
+  await expect(done(page, manual)).toHaveAttribute("aria-pressed", "false");
+  await expect(done(page, press)).toHaveAttribute("aria-pressed", "true");
+  const saved = await readBook(page);
+  expect(saved).toEqual({
+    ...before,
+    days: { ...before.days, "2026-12-21": {
+      ...before.days["2026-12-21"], names: [press, warmup, manual],
+      reps: { [press]: "17", [warmup]: "14", [manual]: "6" },
+    } },
+  });
+  await date.fill("2026-12-20");
+  await expect(historyHint(page, custom)).toHaveText("В прошлый раз: 5");
+  await date.fill("2026-12-19");
+  await expect(page.locator(".previous-reps")).toHaveCount(0);
+  await page.reload();
+  await expect(historyHint(page, press)).toHaveText("В прошлый раз: 17");
+  await date.fill("2026-12-21");
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect(page.locator(".exercise-name")).toHaveText([press, warmup, manual]);
+  await expect(page.locator(".previous-reps")).toHaveText(["В прошлый раз: 10", "В прошлый раз: 8"]);
+  const card = page.locator(".activity");
+  expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await card.screenshot({ path: info.outputPath("history-all.png") });
+  expect(await readBook(page)).toEqual(saved);
+});
+
 test("Регистр названий, отметок и ключей повторов не мешает поиску истории", async ({ page }, info) => {
   const lower = ["приседания", "отжимания", "выпады"];
   const upper = ["Приседания", "Отжимания", "Выпады"];
@@ -242,7 +288,7 @@ test("Регистр названий, отметок и ключей повто
   await expect(page.locator(".exercise-name")).toHaveText(lower);
   await expect(historyHint(page, "приседания")).toHaveText("В прошлый раз: 11");
   await expect(historyHint(page, "отжимания")).toHaveText("В прошлый раз: 9");
-  await expect(historyHint(page, "выпады")).toHaveCount(0);
+  await expect(historyHint(page, "выпады")).toHaveText("В прошлый раз: 7");
   await expect(repeats(page, "приседания")).toHaveValue("15");
   await expect(done(page, "приседания")).toHaveAttribute("aria-pressed", "false");
   await expect(done(page, "отжимания")).toHaveAttribute("aria-pressed", "true");
@@ -314,7 +360,7 @@ test("Последнее выполнение по названию и дате,
   await page.reload();
   await expect(hint(squat)).toHaveText("В прошлый раз: 11");
   await expect(hint(push)).toHaveText("В прошлый раз: 9");
-  await expect(hint(other)).toHaveCount(0);
+  await expect(hint(other)).toHaveText("В прошлый раз: 18");
   await expect(repeats(page, squat)).toHaveValue("10");
   await expect(repeats(page, push)).toHaveValue("8");
   await expect(done(page, squat)).toHaveAttribute("aria-pressed", "false");
@@ -367,15 +413,15 @@ test("Старые записи без отметок, пустые повтор
   await page.reload();
   await expect(historyHint(page, squat)).toHaveText("В прошлый раз: 11");
   await expect(historyHint(page, push)).toHaveText("В прошлый раз: 0");
-  await expect(historyHint(page, other)).toHaveCount(0);
+  await expect(historyHint(page, other)).toHaveText("В прошлый раз: 25");
   const card = page.locator(".activity");
   for (const width of [851, 390, 360, 320]) {
     await page.setViewportSize({ width, height: 800 });
     await card.screenshot({ path: info.outputPath("previous-reps-" + width + ".png") });
     expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-    for (const name of [squat, push]) {
+    for (const name of [squat, push, other]) {
       const titleField = card.getByText(name, { exact: true });
-      expect(await titleField.evaluate((el) => el.getClientRects().length)).toBe(1);
+      if (name !== other) expect(await titleField.evaluate((el) => el.getClientRects().length)).toBe(1);
       const title = await titleField.boundingBox();
       const hint = await historyHint(page, name).boundingBox();
       const toggle = await done(page, name).boundingBox();
