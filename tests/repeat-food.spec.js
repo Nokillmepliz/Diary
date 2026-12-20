@@ -42,6 +42,69 @@ const saveCard = (page) => button(page, "Сохранить продукт").cli
 const entry = (page, index) => page.locator(".food-entry").nth(index);
 const nutrient = (page, name) => page.getByLabel(name, { exact: true });
 
+test("Ккал пересчитываются только при правке БЖУ в обоих редакторах", async ({ page }) => {
+  const data = await book(page);
+  const card = { id: "pita", name: "Пита", v: [150, 10, 5, 3] };
+  data.products = [card];
+  for (const [date, g] of [[19, 80], [20, 200]]) {
+    data.days[day(date)] = { ...data.days[day(15)], food: [
+      { id: String(date), productId: card.id, name: card.name, g, v: card.v },
+    ] };
+  }
+  await page.evaluate((b) => localStorage.setItem("quiet-day-v1", JSON.stringify(b)), data);
+  await page.reload();
+  await button(page, "Добавить").click();
+  await page.getByRole("combobox").fill("Пита 150 г, 3 яйца");
+  await button(page, "Настроить продукт Пита").click();
+  const kcal = nutrient(page, "ккал");
+  const protein = nutrient(page, "Белки");
+  const fat = nutrient(page, "Жиры");
+  await expect(kcal).toHaveValue("150");
+  await protein.fill("20");
+  await expect(kcal).toHaveValue("137");
+  await kcal.fill("140");
+  await expect(kcal).toHaveValue("140");
+  await fat.fill("6");
+  await expect(kcal).toHaveValue("146");
+  await fat.fill("5");
+  await kcal.fill("140");
+  expect(await book(page)).toEqual(data);
+  await saveCard(page);
+  const saved = await book(page);
+  for (const date of [19, 20]) {
+    expect(saved.days[day(date)].food).toEqual([
+      { ...data.days[day(date)].food[0], v: [140, 20, 5, 3] },
+    ]);
+  }
+  await expect(page.locator("form b")).toHaveText("≈ 443 ккал");
+  await page.reload();
+  await entry(page, 0).click();
+  await editCard(page);
+  await nutrient(page, "Название").fill("Пита с зеленью");
+  await expect(kcal).toHaveValue("140");
+  await saveCard(page);
+  const renamed = await book(page);
+  expect(renamed.products[0].v).toEqual([140, 20, 5, 3]);
+  await editCard(page);
+  await expect(kcal).toHaveValue("140");
+  await fat.fill("6");
+  await expect(kcal).toHaveValue("146");
+  const carbs = nutrient(page, "Углеводы");
+  for (const invalid of ["", "3,", "-1", "1e2"]) {
+    await carbs.fill(invalid);
+    await expect(kcal).toHaveValue("");
+    await saveCard(page);
+    await expect(carbs).toBeVisible();
+    expect(await book(page)).toEqual(renamed);
+  }
+  await carbs.fill("0");
+  await expect(kcal).toHaveValue("134");
+  await saveCard(page);
+  await page.reload();
+  await expect(entry(page, 0)).toContainText("268 ккал");
+  expect((await book(page)).products[0].v).toEqual([134, 20, 6, 0]);
+});
+
 test("Шестерёнка открывает общий редактор и сохраняет черновик с соседними порциями", async ({ page }) => {
   await add(page, 19, "Салат 80 г, Сыр 50 г");
   await add(page, 20, "Салат 190 г");
@@ -131,8 +194,9 @@ test("Правка продукта из копии меняет КБЖУ все
   await editCard(page);
   await expect(page.getByRole("dialog").getByRole("status")).toContainText("Количество записей — 4");
   const v = [200, 15, 14, 2];
-  for (const [i, field] of ["ккал", "Белки", "Жиры", "Углеводы"].entries())
-    await nutrient(page, field).fill(String(v[i]));
+  for (const [i, field] of ["Белки", "Жиры", "Углеводы"].entries())
+    await nutrient(page, field).fill(String(v[i + 1]));
+  await nutrient(page, "ккал").fill(String(v[0]));
   await nutrient(page, "Вес одной штуки").fill("65");
   await page.getByRole("dialog").screenshot({ path: info.outputPath("edit-product.png") });
   expect(await book(page)).toEqual(before);
@@ -268,7 +332,7 @@ test("Переименование встроенного салата, копи
   expect(after.products[1].id).toBe(renamed.products[1].id);
   for (const row of [expected[day(19)].food[0], ...expected[day(20)].food.slice(0, 2)]) {
     row.name = name.toUpperCase();
-    row.v = [70, 10, 4, 7];
+    row.v = [104, 10, 4, 7];
   }
   expect(after.days).toEqual(expected);
   await destination(page).fill(day(19));

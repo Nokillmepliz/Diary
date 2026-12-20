@@ -21,7 +21,7 @@ import { newFoodEntry, total, type Item } from "./food";
 import { RepeatFood } from "./RepeatFood";
 import { productHistory, productLookup } from "./productHistory";
 import {
-  catalog, changeCount, configurePortion, editFood, editNutrition, refreshDraftProduct,
+  catalog, changeCount, completeNutrition, configurePortion, editFood, editNutrition, refreshDraftProduct,
   foodParts, instrumentalKeys, matchingKeys, productKey, saveFood, upsertProduct,
   type FoodDraft, type Product,
 } from "./foodEditor";
@@ -466,6 +466,7 @@ function App() {
                 if (date < data.start && date < earliest) go(data.start);
               } else if (modal === "food") {
                 if (!items.length || items.some((item) => item.mode === "pending" ||
+                  (item.mode === "custom" && !completeNutrition(item.v)) ||
                   (item.unit === "pieces" && !item.pieceWeight))) return;
                 const { food, products } = saveFood(items, b.products);
                 appendFood(food, products);

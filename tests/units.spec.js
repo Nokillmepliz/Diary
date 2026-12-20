@@ -110,6 +110,8 @@ test("Новый штучный продукт, обязательный вес,
   await expect(calories).toHaveValue("156");
   await calories.fill("180");
   await page.getByLabel("Жиры").fill("5");
+  await expect(calories).toHaveValue("165");
+  await calories.fill("180");
   await expect(calories).toHaveValue("180");
   for (const invalid of ["", "0", "-1"]) {
     await weight(page).fill(invalid);

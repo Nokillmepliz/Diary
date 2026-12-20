@@ -2,7 +2,7 @@ import React, { useState as state } from "react";
 import { Check, Minus, Plus, Settings2, Sprout, X } from "lucide-react";
 import { foodSeparator, total, type Item } from "./food";
 import {
-  cardId, changeNutrient, countPortion, nameTaken, productKey,
+  cardId, changeNutrient, completeNutrition, countPortion, nameTaken, productKey,
   type Nutrition, type Product, type Unit,
 } from "./foodEditor";
 
@@ -43,7 +43,7 @@ export function NutritionFields({
       {!readOnly && <small>
         {auto
           ? "Калорийность считаем по БЖУ. Можно ввести значение с упаковки."
-          : "Очистите поле ккал, чтобы вернуть расчёт по БЖУ."}
+          : "При изменении БЖУ калорийность пересчитается автоматически."}
       </small>}
     </>
   );
@@ -126,8 +126,7 @@ export function ProductCard({ product, products, onSave, onClose, affected, erro
       if (e.key === "Escape") { e.preventDefault(); onClose(); }
     }} onSubmit={(e) => {
       e.preventDefault();
-      if (nameError || ambiguous || (unit === "pieces" && !weight) ||
-        ![0, 1, 2, 3].every((i) => Number.isFinite(values.v[i]))) return;
+      if (nameError || ambiguous || (unit === "pieces" && !weight) || !completeNutrition(values.v)) return;
       onSave({
         id: product ? cardId(product) : crypto.randomUUID(),
         name: name.trim(), v: values.v, unit,

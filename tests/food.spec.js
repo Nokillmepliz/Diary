@@ -223,7 +223,7 @@ test("Ккал по БЖУ, пересчёт порции и повторный 
   await kcal(page, 318);
 });
 
-test("Калорийность с упаковки имеет приоритет до очистки поля", async ({ page }) => {
+test("Калорийность с упаковки сохраняется до изменения БЖУ", async ({ page }) => {
   await input(page).fill("Пита");
   const calories = page.getByLabel("ккал", { exact: true });
   await page.getByLabel("Белки").fill("10");
@@ -231,9 +231,12 @@ test("Калорийность с упаковки имеет приоритет
   await page.getByLabel("Углеводы").fill("40");
   await kcal(page, 200);
   await calories.pressSequentially("210,5");
-  await page.getByLabel("Белки").fill("12");
+  await page.getByLabel("Белки").fill("10,0");
   await expect(calories).toHaveValue("210,5");
   await kcal(page, 211);
+  await page.getByLabel("Белки").fill("12");
+  await expect(calories).toHaveValue("208");
+  await calories.fill("210");
   await calories.fill("");
   await kcal(page, 208);
   await page.getByLabel("Жиры").fill("2");

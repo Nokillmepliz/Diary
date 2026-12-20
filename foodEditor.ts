@@ -152,14 +152,23 @@ export function changeCount(items: FoodDraft[], index: number, count: number) {
 
 export type Nutrition = Pick<FoodDraft, "v" | "nutrition">;
 
+export const completeNutrition = (v: number[]) =>
+  [0, 1, 2, 3].every((i) => Number.isFinite(v[i]) && v[i] >= 0);
+
 export function changeNutrient(current: Nutrition, field: number, raw: string) {
   const nutrition = current.nutrition?.slice() ?? ["", "", "", ""];
   nutrition[field] = raw;
   const v: number[] = [];
   nutrition.forEach((text, i) => {
+    if (!/^\d+([.,]\d+)?$/.test(text)) return;
     const n = Number(text.replace(",", "."));
-    if (text && Number.isFinite(n) && n >= 0) v[i] = n;
+    if (Number.isFinite(n)) v[i] = n;
   });
+  // Смена формата (например, 10 → 10,0) не отменяет калории с упаковки.
+  if (field !== 0 && current.v[field] !== v[field]) {
+    nutrition[0] = "";
+    delete v[0];
+  }
   const [, protein, fat, carbs] = v;
   if (!nutrition[0] && [protein, fat, carbs].every(Number.isFinite)) {
     v[0] = Number((4 * protein + 9 * fat + 4 * carbs).toFixed(6));
