@@ -80,7 +80,7 @@ const numbers: Record<string, number> = {
 export function readAmount(name: string) {
   const measured = name.match(quantity);
   const counted = name.match(/(\d+(?:[.,]\d+)?)\s*ш(?:т(?:ук[аи]?)?)?\.?(?![а-яё])/i);
-  const prefix = name.match(/^(\d+(?:[.,]\d+)?|[а-яё]+)(?=\s)/i);
+  const prefix = name.match(/^(\d+(?:[.,]\d+)?|[а-яё]+)(?=\s)(?!\s*%)/i);
   const suffix = name.match(/(?:^|\s)(\d+(?:[.,]\d+)?)$/);
   const leading = prefix && (/^\d/.test(prefix[1]) || numbers[prefix[1].toLowerCase()]);
   const match = measured ?? counted ?? suffix ?? (leading ? prefix : null);
@@ -113,7 +113,9 @@ export function parseItem(name: string, measure = readAmount(name)): Item {
   if (/курин[а-я]*.*(ножк|ног[ауи]|голен)|голен/.test(part))
     f = ["голень", 52, 216, 27, 11.2, 0];
   const exact = part.match(quantity);
-  const n = Number(part.match(/\d+(?:\.\d+)?/)?.[0] || 1);
+  // Жирность входит в название, даже если за ней указано количество порций.
+  const amountText = part.replace(/\d+(?:\.\d+)?\s*%/g, "");
+  const n = Number(amountText.match(/\d+(?:\.\d+)?/)?.[0] || 1);
   const portion = servingGrams(part, f?.[6]) ?? f?.[1] ?? 100;
   const g = exact
     ? Number(exact[1]) * (/^(к|л)/.test(exact[2]) ? 1000 : 1)

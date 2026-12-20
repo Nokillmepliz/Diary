@@ -10,7 +10,7 @@ export function productKey(name: string) {
 
 const choices =
   "Яблоко|Банан|Гречка|Картошка|Картофель|Картофель фри|Каша|Овсянка|Макароны|Спагетти|Рис|Яйцо|Майонез|Куриная грудка|Куриная ножка|Грудка|Минтай|Лосось|Рыба|Говядина|Свинина|Творог|Сметана|Сыр|Молоко|Кефир|Йогурт|Огурец|Помидор|Кабачок|Перец|Хлеб|Масло|Сахар|Кофе|Чай|Вода|Шоколад|Орехи|Суп|Борщ|Салат|Котлета";
-const builtins = choices.split("|").map((name): Product => ({
+const builtins = [...choices.split("|"), "Творог 5%", "Молоко 2,5%"].map((name): Product => ({
   name, v: parseItem(name).v,
   ...(name === "Яйцо" ? { unit: "pieces", pieceWeight: eggWeight } : {}),
 }));
@@ -213,7 +213,9 @@ export function editFood(
     const sameMeasure = old?.measure.kind === measure.kind && old?.measure.amount === measure.amount;
     if (old && !chosen && old.text.trim() === text.trim())
       return { ...old, start, text, original: raw };
-    if (old && (requiresChoice || !old.estimated) && (!measure.kind || sameMeasure)) {
+    // При вводе по буквам «Творог 5» ещё выглядит как порция в 5 г.
+    const finishedPercent = old?.measure.kind === "suffix" && /\d\s*%$/.test(title);
+    if (old && !finishedPercent && (requiresChoice || !old.estimated) && (!measure.kind || sameMeasure)) {
       draft.g = old.g;
       draft.estimated = old.estimated;
     }

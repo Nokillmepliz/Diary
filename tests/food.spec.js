@@ -33,6 +33,27 @@ test.beforeEach(async ({ page }) => {
   await open(page);
 });
 
+test("Жирность остаётся в названии при наборе и выборе подсказки", async ({ page }) => {
+  for (const [title, weight] of [["Творог 5%", "180"], ["Молоко 2,5%", "200"]]) {
+    await input(page).pressSequentially(title);
+    await expect(grams(page)).toHaveValue(weight);
+    await option(page, title).click();
+    await expect(input(page)).toHaveValue(title);
+    await expect(grams(page)).toHaveValue(weight);
+    await save(page).click();
+    await open(page);
+  }
+  await input(page).fill("Творог 5% 150 г, 3 яйца, 125 г Молоко 2,5%, Гречка 150");
+  await page.locator("form .submit").click();
+  await page.reload();
+  const data = await book(page);
+  expect(data.days[data.start].food.map(({ name, g }) => [name, g])).toEqual([
+    ["Творог 5%", 180], ["Молоко 2,5%", 200], ["Творог 5%", 150],
+    ["Яйцо", 150], ["Молоко 2,5%", 125], ["Гречка", 150],
+  ]);
+  expect(data.days[data.start].food[3].pieces).toBe(3);
+});
+
 test("Фри привязывается только после явного выбора, вес остаётся 180 г", async ({ page }) => {
   await potato(page);
   await input(page).pressSequentially(" ф");
