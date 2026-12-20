@@ -203,8 +203,160 @@ test("Группы и порядок принадлежат дате, копии
   await expect(names(rest)).toHaveText(["Яблоко", "Овсянка", "Банан"]);
 });
 
+const repeatMenu = (page) => page.getByRole("dialog", { name: "Повторить в…" });
+
+async function openRepeat(page, handle = grip(page)) {
+  await handle.click();
+  await button(menu(page), "Повторить в…").click();
+  await expect(page.locator("dialog[open]")).toHaveCount(1);
+  await expect(repeatMenu(page)).toBeVisible();
+}
+
+test("Повтор порции в конец ужина, итоги, подсветка, независимая правка и перезагрузка", async ({ page }, info) => {
+  await add(page, "Творог 180 г, Рис 100 г, Яблоко 100 г");
+  await choose(page, grip(page), "Завтрак");
+  await choose(page, grip(meal(page, "Без группы")), "Ужин");
+  await page.getByRole("button", { name: /^Белки / }).click();
+  const before = await book(page);
+  const [source, rice, apple] = before.days[today].food;
+  expect(source.productId).toBeTruthy();
+  expect((await totals(page))[0]).toBe("≈ 400 ккал");
+  await openRepeat(page);
+  const dialog = repeatMenu(page);
+  await expect(dialog.locator("#move-description")).toHaveText("Творог · 180 г · 218 ккал");
+  await expect(dialog.locator("input")).toHaveCount(0);
+  await expect(dialog.locator(".move-actions button")).toHaveText(["Завтрак", "Обед", "Ужин", "Без группы"]);
+  await dialog.screenshot({ path: info.outputPath("repeat-meal.png") });
+  await button(dialog, "Ужин").dblclick();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  const dinner = meal(page, "Ужин");
+  await expect(names(meal(page, "Завтрак"))).toHaveText(["Творог"]);
+  await expect(names(dinner)).toHaveText(["Рис", "Творог"]);
+  await expect(dinner.locator(".meal-row").last()).toBeFocused();
+  await expect(page.locator(".meals [role=status]")).toHaveText("Добавлено в „Ужин“");
+  await expect(names(page.locator(".macro-source"))).toHaveText(["Творог", "Творог"]);
+  expect((await totals(page))[0]).toBe("≈ 618 ккал");
+  await page.locator(".nutrition").screenshot({ path: info.outputPath("repeat-meal-result.png") });
+  const saved = await book(page);
+  const copy = saved.days[today].food[2];
+  expect(copy).toEqual({ ...source, id: expect.any(String), meal: "dinner" });
+  expect(copy.id).not.toBe(source.id);
+  before.days[today].food = [source, rice, copy, apple];
+  expect(saved).toEqual(before);
+  await page.reload();
+  await expect(names(dinner)).toHaveText(["Рис", "Творог"]);
+  await dinner.locator(".food-entry").last().click();
+  await page.getByLabel("Вес порции Творог").fill("90");
+  await button(page, "Сохранить изменения").click();
+  expect((await book(page)).days[today].food).toEqual([source, rice, { ...copy, g: 90 }, apple]);
+});
+
+test("Повтор порции на прошлой дате сохраняет исторические КБЖУ и штуки, клавиатура и повтор Enter", async ({ page }) => {
+  await add(page, "Гречка");
+  await date(page, 19);
+  await add(page, "2 яйца");
+  await choose(page, grip(page), "Завтрак");
+  const original = await book(page);
+  const source = original.days[yesterday].food[0];
+  Object.assign(source, { v: [160, 12, 12, 1], g: 120, pieceWeight: 60 });
+  await page.evaluate((b) => localStorage.setItem("quiet-day-v1", JSON.stringify(b)), original);
+  await page.reload();
+  await date(page, 19);
+  await grip(page).press("Enter");
+  await button(menu(page), "Повторить в…").press("Space");
+  await expect(repeatMenu(page)).toContainText("Яйцо · 2 шт. · 120 г · 192 ккал");
+  await expect(button(repeatMenu(page), "Завтрак")).toBeFocused();
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await expect(page.locator(".meal-row")).toHaveCount(2);
+  await expect(page.locator(".meal-row").last()).toBeFocused();
+  await openRepeat(page);
+  await button(repeatMenu(page), "Обед").click();
+  await openRepeat(page);
+  await button(repeatMenu(page), "Без группы").click();
+  await expect(meals(page)).toHaveText(["Завтрак", "Обед", "Без группы"]);
+  const saved = await book(page);
+  const food = saved.days[yesterday].food;
+  const { meal: group, ...plain } = source;
+  expect(food).toEqual([source, { ...source, id: expect.any(String) },
+    { ...source, id: expect.any(String), meal: "lunch" }, { ...plain, id: expect.any(String) }]);
+  expect(new Set(food.map((item) => item.id)).size).toBe(4);
+  expect(saved.days[today]).toEqual(original.days[today]);
+  expect((await totals(page))[0]).toBe("≈ 768 ккал");
+  await page.reload();
+  await date(page, 19);
+  await expect(page.locator(".food-entry .end")).toHaveText(Array(4).fill("192 ккал"));
+});
+
+test("Повтор порции без ID не меняет старые строки с одинаковыми названиями", async ({ page }) => {
+  const data = await book(page);
+  const first = { name: "Творог", g: 100, v: [120, 16, 5, 2] };
+  const second = { ...first, v: [100, 14, 4, 2] };
+  data.days[today] = { ...data.days[yesterday], food: [first, second] };
+  await page.evaluate((b) => localStorage.setItem("quiet-day-v1", JSON.stringify(b)), data);
+  await page.reload();
+  await openRepeat(page, grip(page, 1));
+  await button(repeatMenu(page), "Завтрак").click();
+  await expect(meal(page, "Завтрак").locator(".end")).toHaveText("100 ккал");
+  expect((await book(page)).days[today].food).toEqual([
+    { ...second, id: expect.any(String), meal: "breakfast" }, first, second,
+  ]);
+});
+
+test("Повтор порции можно отменить, при ошибке записи нет копии и ложного успеха", async ({ page }) => {
+  await add(page, "Творог");
+  const before = await book(page);
+  await openRepeat(page);
+  await page.keyboard.press("Escape");
+  await expect(grip(page)).toBeFocused();
+  await openRepeat(page);
+  await button(repeatMenu(page), "Закрыть").click();
+  await expect(grip(page)).toBeFocused();
+  expect(await book(page)).toEqual(before);
+  await openRepeat(page);
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function () {
+      Storage.prototype.setItem = set;
+      throw new DOMException("Нет места", "QuotaExceededError");
+    };
+  });
+  await button(repeatMenu(page), "Ужин").click();
+  await expect(repeatMenu(page).getByRole("alert")).toBeVisible();
+  await expect(page.locator(".meals [role=status]")).toBeEmpty();
+  await expect(page.locator(".meal-row")).toHaveCount(1);
+  expect(await book(page)).toEqual(before);
+  await button(repeatMenu(page), "Ужин").click();
+  await expect(page.locator(".meal-row")).toHaveCount(2);
+  await expect(page.locator(".meals [role=status]")).toHaveText("Добавлено в „Ужин“");
+});
+
 test.describe("Питание на телефоне", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("Повтор порции касанием на 320 и 390 px прокручивает длинный список к копии", async ({ page }, info) => {
+    await add(page, "Творог, 3 яйца");
+    await choose(page, grip(page), "Завтрак");
+    const data = await book(page);
+    const food = data.days[today].food;
+    for (let i = 0; i < 16; i++) food.push({ ...food[1], id: "egg-" + i });
+    await page.evaluate((b) => localStorage.setItem("quiet-day-v1", JSON.stringify(b)), data);
+    await page.reload();
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 640 });
+      await grip(page).tap();
+      await button(menu(page), "Повторить в…").tap();
+      await repeatMenu(page).screenshot({ path: info.outputPath("repeat-meal-" + width + ".png") });
+      expect(await repeatMenu(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await button(repeatMenu(page), "Без группы").tap();
+      const last = page.locator(".meal-row").last();
+      await expect(last).toBeFocused();
+      await expect(last).toBeInViewport({ ratio: 0.99 });
+      await expect(last.locator(".food-entry")).toContainText("Творог");
+      expect(await page.locator(".nutrition").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
+  });
 
   test("Касание ручки, выбор группы и редактирование на узком экране", async ({ page }, info) => {
     await add(page, "Творог, 3 яйца, Овсянка");

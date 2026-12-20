@@ -374,6 +374,12 @@ h2 svg {
 .meal .meal-row {
   position: relative;
   flex-wrap: nowrap;
+  scroll-margin-block: 1rem;
+}
+.meal-row:focus {
+  outline: 2px solid #577e69;
+  outline-offset: 2px;
+  border-radius: 1rem;
 }
 .meal h3 + .meal-row {
   border-top: 0;

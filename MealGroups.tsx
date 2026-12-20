@@ -1,60 +1,109 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowUp, GripVertical, X } from "lucide-react";
-import { entryId, type Item } from "./food";
+import { ArrowDown, ArrowUp, Copy, GripVertical, X } from "lucide-react";
+import { entryId, newFoodEntry, total, type Item } from "./food";
 import { useFoodDrag, type Destination, type Meal } from "./useFoodDrag";
 
 const labels = { breakfast: "Завтрак", lunch: "Обед", dinner: "Ужин", none: "Без группы" };
 const meals = Object.keys(labels) as Meal[];
 const groupOf = (item: Item) => item.meal && meals.includes(item.meal) ? item.meal : "none";
 
-function MoveDialog({ item, position, length, onMove, onClose }: {
+// После закрытия окна второй клик может попасть на другую кнопку под ним.
+function guardSecondClick({ clientX, clientY, detail }: React.MouseEvent) {
+  if (!detail) return;
+  const options = { capture: true, signal: AbortSignal.timeout(400) };
+  function guard(event: MouseEvent) {
+    if (event.type === "click" && !event.detail) return;
+    if (event.target instanceof Element && event.target.closest("dialog")) return;
+    if (Math.hypot(event.clientX - clientX, event.clientY - clientY) > 5) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  document.addEventListener("pointerdown", guard, options);
+  document.addEventListener("mousedown", guard, options);
+  document.addEventListener("click", guard, options);
+}
+
+function PortionMenu({ item, position, length, onMove, onRepeat, onClose }: {
   item: Item;
   position: number;
   length: number;
   onMove: (meal: Meal, slot?: number) => void;
+  onRepeat: (meal: Meal) => boolean;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const firstGroup = useRef<HTMLButtonElement>(null);
+  const [repeat, setRepeat] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const saving = useRef(false);
   useEffect(() => { dialog.current?.showModal(); }, []);
+  useLayoutEffect(() => {
+    if (repeat) firstGroup.current?.focus();
+  }, [repeat]);
   const meal = groupOf(item);
+  function choose(key: Meal, event: React.MouseEvent) {
+    if (!repeat) return onMove(key);
+    if (saving.current) return;
+    saving.current = true;
+    if (onRepeat(key)) guardSecondClick(event);
+    else {
+      saving.current = false;
+      setFailed(true);
+    }
+  }
   return (
     <dialog className="portion-editor meal-menu" ref={dialog} onClose={onClose}
       aria-labelledby="move-title" aria-describedby="move-description">
-      <form method="dialog">
-        <h2 id="move-title">Переместить в… <button aria-label="Закрыть"><X /></button></h2>
+      <form method="dialog" onKeyDown={(e) => {
+        if (e.key === "Enter" && e.repeat) e.preventDefault();
+      }}>
+        <h2 id="move-title">
+          {repeat ? "Повторить в…" : "Переместить в…"}
+          <button aria-label="Закрыть"><X /></button>
+        </h2>
         <div id="move-description">
-          <b>{item.name}</b> · {item.g.toLocaleString("ru-RU")} г
-          <small>{labels[meal]} · позиция {position + 1} из {length}</small>
+          <b>{item.name}</b> · {repeat && item.pieces != null && item.pieces + " шт. · "}
+          {item.g.toLocaleString("ru-RU")} г
+          {repeat ? " · " + total([item])[0] + " ккал" :
+            <small>{labels[meal]} · позиция {position + 1} из {length}</small>}
         </div>
-        <div className="move-actions">
-          <button type="button" disabled={!position} onClick={() => onMove(meal, position - 1)}>
-            <ArrowUp /> Выше
-          </button>
-          <button type="button" disabled={position === length - 1} onClick={() => onMove(meal, position + 1)}>
-            <ArrowDown /> Ниже
-          </button>
-        </div>
+        {!repeat && (
+          <div className="move-actions">
+            <button type="button" disabled={!position} onClick={() => onMove(meal, position - 1)}>
+              <ArrowUp /> Выше
+            </button>
+            <button type="button" disabled={position === length - 1} onClick={() => onMove(meal, position + 1)}>
+              <ArrowDown /> Ниже
+            </button>
+          </div>
+        )}
         <small>В конец группы</small>
         <div className="move-actions">
-          {meals.map((key) => (
-            <button type="button" key={key} onClick={() => onMove(key)}>{labels[key]}</button>
+          {meals.map((key, index) => (
+            <button type="button" key={key} ref={index === 0 ? firstGroup : null}
+              onClick={(event) => choose(key, event)}>{labels[key]}</button>
           ))}
         </div>
+        {!repeat && <button type="button" className="primary" onClick={() => setRepeat(true)}>
+          <Copy /> Повторить в…
+        </button>}
+        {failed && <small className="weight-error" role="alert">Не удалось сохранить порцию. Попробуйте ещё раз.</small>}
       </form>
     </dialog>
   );
 }
 
-export function MealGroups({ food, onReorder, highlighted, children }: {
+export function MealGroups({ food, onReorder, onSaveCopy, highlighted, children }: {
   food: Item[];
   onReorder: (items: Item[]) => void;
+  onSaveCopy: (items: Item[]) => boolean;
   highlighted?: Set<number>;
   children: (item: Item, index: number) => React.ReactNode;
 }) {
   const [menu, setMenu] = useState<string | null>(null);
   const [message, announce] = useState("");
-  const focus = useRef<string | null>(null);
+  const focus = useRef<{ id: string; copy?: boolean } | null>(null);
   const rows = food.map((item, index) => ({ item, index, id: entryId(item) }));
   const groups = meals.map((meal) => ({
     meal, entries: rows.filter(({ item }) => groupOf(item) === meal),
@@ -67,10 +116,31 @@ export function MealGroups({ food, onReorder, highlighted, children }: {
 
   useLayoutEffect(() => {
     if (!focus.current || menu) return;
-    const buttons = list.current?.querySelectorAll<HTMLButtonElement>(".meal-grip");
-    Array.from(buttons ?? []).find((button) => button.dataset.id === focus.current)?.focus();
+    const { id, copy } = focus.current;
+    const elements = list.current?.querySelectorAll<HTMLElement>(".meal-row");
+    const row = Array.from(elements ?? []).find((element) => element.dataset.entry === id);
+    if (copy) {
+      row?.focus({ preventScroll: true });
+      row?.scrollIntoView({ block: "nearest" });
+    } else row?.querySelector<HTMLButtonElement>(".meal-grip")?.focus();
     focus.current = null;
   });
+
+  function repeat(meal: Meal) {
+    if (!selected) return false;
+    const copy = newFoodEntry(selected.item);
+    if (meal !== "none") copy.meal = meal;
+    const next = food.slice();
+    const last = groups.find((group) => group.meal === meal)?.entries.at(-1);
+    const end = last ? last.index + 1 :
+      food.findIndex((item) => meals.indexOf(groupOf(item)) > meals.indexOf(meal));
+    next.splice(end < 0 ? next.length : end, 0, copy);
+    if (!onSaveCopy(next)) return false;
+    focus.current = { id: entryId(copy), copy: true };
+    setMenu(null);
+    announce("Добавлено в „" + labels[meal] + "“");
+    return true;
+  }
 
   function move(id: string, { meal, slot }: Destination) {
     const row = rows.find((entry) => entry.id === id);
@@ -81,7 +151,7 @@ export function MealGroups({ food, onReorder, highlighted, children }: {
     const position = Math.min(slot, length - 1);
     const unchanged = destination.entries[position] === row;
     if (unchanged && !menu) return;
-    focus.current = id;
+    focus.current = { id };
     setMenu(null);
     if (unchanged) return;
 
@@ -111,12 +181,13 @@ export function MealGroups({ food, onReorder, highlighted, children }: {
             {!entries.length && <small className="empty-meal">Перенесите сюда</small>}
             {entries.map(({ item, index, id }, position) => (
               <div className={"line meal-row" + (highlighted?.has(index) ? " macro-source" : "")}
+                tabIndex={-1} role="group" aria-labelledby={"portion-" + index}
                 key={id} data-entry={id} data-moving={preview?.id === id || undefined}
                 data-insert-before={preview?.before === id || undefined}>
                 <button type="button" className="meal-grip" data-id={id} aria-label="Переместить в…"
                   aria-describedby={"portion-" + index} aria-haspopup="dialog"
-                  aria-keyshortcuts="ArrowUp ArrowDown" title="Перетащите или нажмите для перемещения"
-                  {...handle(id, () => setMenu(id))}
+                  aria-keyshortcuts="ArrowUp ArrowDown" title="Перетащите или нажмите, чтобы переместить или повторить"
+                  {...handle(id, () => { announce(""); setMenu(id); })}
                   onKeyDown={(e) => {
                     if (preview || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
                     e.preventDefault();
@@ -134,9 +205,9 @@ export function MealGroups({ food, onReorder, highlighted, children }: {
         );
       })}
       <span role="status" className="meal-description">{message}</span>
-      {selected && siblings && <MoveDialog item={selected.item}
+      {selected && siblings && <PortionMenu item={selected.item} onRepeat={repeat}
         position={siblings.indexOf(selected)} length={siblings.length}
-        onClose={() => { focus.current = selected.id; setMenu(null); }}
+        onClose={() => { focus.current = { id: selected.id }; setMenu(null); }}
         onMove={(meal, slot) => move(selected.id, { meal, slot: slot ?? food.length })} />}
       {preview && moving && createPortal(
         <div className="meal-ghost" aria-hidden="true"

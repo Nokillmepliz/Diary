@@ -210,6 +210,12 @@ function App() {
     const entries = portions.map((item) => newFoodEntry({ ...item, productId: lookup.identify(item) }));
     update({ food: d.food.concat(entries) }, b.names, products);
   }
+  function saveWithCopy(food: Item[]) {
+    const next = { ...b, days: { ...b.days, [date]: { ...d, food } } };
+    if (!persist(next)) return false;
+    set(next);
+    return true;
+  }
   function editProduct(item: Item | Product) {
     const history = productHistory(b.days, b.products, item);
     if (!history) return;
@@ -376,6 +382,7 @@ function App() {
           </div>
           <progress max={+b.kcal || 1} value={k} />
           <NutritionList key={date} food={d.food} values={[p, f, c]} onEdit={editPortion}
+            onSaveCopy={saveWithCopy}
             onReorder={(food) => update({ food })}
             onRemove={(index) => update({ food: d.food.filter((_, j) => j !== index) })} />
           {k > 400 && c * 4 > k * 0.65 && p * 4 < k * 0.12 && (

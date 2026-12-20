@@ -26,12 +26,13 @@ function formatAmount(amount: number | null) {
   return grams.format(amount) + " г";
 }
 
-export function NutritionList({ food, values, onEdit, onRemove, onReorder }: {
+export function NutritionList({ food, values, onEdit, onRemove, onReorder, onSaveCopy }: {
   food: Item[];
   values: number[];
   onEdit: (index: number) => void;
   onRemove: (index: number) => void;
   onReorder: (food: Item[]) => void;
+  onSaveCopy: (food: Item[]) => boolean;
 }) {
   const [active, select] = useState<number | null>(null);
   const contributions = active === null ? null : sources(food, active);
@@ -46,7 +47,7 @@ export function NutritionList({ food, values, onEdit, onRemove, onReorder }: {
         ))}
       </div>
       {!food.length && <p>Здесь появятся продукты и порции за день.</p>}
-      <MealGroups food={food} onReorder={onReorder} highlighted={contributions?.top}>
+      <MealGroups food={food} onReorder={onReorder} onSaveCopy={onSaveCopy} highlighted={contributions?.top}>
         {(a, i) => <>
           <button className="food-entry" title="Изменить порцию" aria-haspopup="dialog"
             onClick={() => onEdit(i)}>
