@@ -15,8 +15,9 @@ module.exports = defineConfig({
       use: {
         browserName: "chromium",
         channel: "chromium",
-        // Язык самого браузера влияет на ввод дробей в input[type=number].
-        launchOptions: { args: ["--lang=ru-RU"] },
+        // Разные языки Chromium и Chrome проверяют оба десятичных разделителя.
+        locale: "en-US",
+        launchOptions: { args: ["--lang=en-US"] },
       },
     },
     {

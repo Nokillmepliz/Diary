@@ -176,8 +176,18 @@ input {
   border-radius: 10px;
   min-width: 0;
 }
-input[type="number"] {
+input[type="number"],
+input[inputmode="decimal"] {
   width: 100px;
+}
+label:has(.weight-error) {
+  flex-wrap: wrap;
+}
+.weight-error {
+  order: 1;
+  width: 100%;
+  font-size: 13px;
+  color: #983b26;
 }
 progress {
   width: 100%;

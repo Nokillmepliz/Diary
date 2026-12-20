@@ -16,6 +16,7 @@ import {
   Activity,
 } from "lucide-react";
 import { parse, total, type Item } from "./food";
+import { normalizeWeight, WeightInput } from "./WeightInput";
 const key = "quiet-day-v1";
 const today = () =>
   new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
@@ -281,16 +282,11 @@ function App() {
               <Scale /> Утренний вес
             </h2>
             <label className="row">
-              Старт {b.initial} · Цель {b.target} кг
-              <input
-                type="number"
-                min="0"
-                step="0.1"
-                placeholder="—"
+              Старт {b.initial.replace(".", ",")} · Цель {b.target.replace(".", ",")} кг
+              <WeightInput
+                key={date}
                 value={d.weight}
-                onChange={(e) =>
-                  e.target.validity.valid && update({ weight: e.target.value })
-                }
+                onSave={(weight) => update({ weight })}
               />
               кг
             </label>
@@ -322,6 +318,8 @@ function App() {
                 new FormData(e.currentTarget),
               ) as Record<string, string>;
               if (settings) {
+                for (const name of ["initial", "target"])
+                  data[name] = normalizeWeight(data[name]);
                 const next = { ...b, ...data, start: b.start, days: b.days };
                 if (!book) next.days[date] = { ...d, weight: data.initial };
                 save(next);
@@ -364,14 +362,17 @@ function App() {
                           "Шаги, по желанию",
                         ][i]
                       }
-                      <input
-                        name={name}
-                        defaultValue={b[name]}
-                        type="number"
-                        step={i < 2 ? 0.1 : 1}
-                        min={i < 2 ? 0.1 : 1}
-                        required={i !== 3}
-                      />
+                      {name === "initial" || name === "target" ? (
+                        <WeightInput name={name} value={b[name]} />
+                      ) : (
+                        <input
+                          name={name}
+                          defaultValue={b[name]}
+                          type="number"
+                          min="1"
+                          required={name === "kcal"}
+                        />
+                      )}
                     </label>
                   ),
                 )}

@@ -19,7 +19,7 @@ test("Утренний вес по датам и после перезагруз
   const arrows = page.locator(".hero .row").first().getByRole("button");
   const back = arrows.first();
   const forward = arrows.last();
-  const weight = page.getByRole("spinbutton", { name: /Старт 130 · Цель 100/ });
+  const weight = page.getByLabel(/Старт 130 · Цель 100/);
   const bar = page.getByRole("progressbar", { name: "Прогресс к цели по весу" });
 
   async function checkStart() {
@@ -34,7 +34,7 @@ test("Утренний вес по датам и после перезагруз
   async function checkToday() {
     await expect(date).toHaveValue("2026-12-20");
     await expect(forward).toBeDisabled();
-    await expect(weight).toHaveValue("127.5");
+    await expect(weight).toHaveValue("127,5");
     await expect(page.getByText("На 2,5 кг меньше, чем на старте")).toBeVisible();
     await expect(page.getByText("До цели 27,5 кг")).toBeVisible();
     await expect(bar).toBeVisible();
@@ -80,6 +80,39 @@ test("Утренний вес по датам и после перезагруз
   await page.screenshot({ path: info.outputPath("mobile.png"), fullPage: true });
   await expect(page.locator(".weight-progress")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("Оба разделителя работают в целях и утреннем весе", async ({ page }) => {
+  await page.getByRole("button", { name: "Настройки" }).click();
+  const initial = page.getByLabel("Начальный вес, кг");
+  const target = page.getByLabel("Желаемый вес, кг");
+  const save = page.getByRole("button", { name: "Сохранить" });
+  await initial.fill("130,5");
+  await target.fill("0");
+  await save.click();
+  await expect(target).toHaveAttribute("aria-invalid", "true");
+  await target.fill("100.5");
+  await save.click();
+
+  const weight = page.getByLabel(/Старт 130,5 · Цель 100,5/);
+  for (const raw of ["127.5", "127,5"]) {
+    await weight.fill("");
+    await weight.pressSequentially(raw);
+    await weight.blur();
+    await page.reload();
+    await expect(weight).toHaveValue("127,5");
+    await expect(page.getByText("На 3 кг меньше, чем на старте")).toBeVisible();
+    await expect(page.getByText("До цели 27 кг")).toBeVisible();
+  }
+  for (const raw of ["127,,5", "-1", "127.51", "1e2"]) {
+    await weight.fill(raw);
+    await expect(page.getByRole("alert")).toBeVisible();
+  }
+  await page.reload();
+  await expect(weight).toHaveValue("127,5");
+  await weight.fill("");
+  await page.reload();
+  await expect(weight).toHaveValue("");
 });
 
 test("Еда, шаги, упражнения и заметки сохраняются", async ({ page }) => {
