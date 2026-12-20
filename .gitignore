@@ -1,0 +1,8 @@
+node_modules/
+test-results/
+screenshots/
+playwright-report/
+blob-report/
+.env
+.env.*
+!.env.example

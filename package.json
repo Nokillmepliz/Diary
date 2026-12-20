@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "description": "",
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "test": "playwright test"
   },
   "keywords": [],
   "author": "",
@@ -16,5 +17,8 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "^7.1.2"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
   }
 }
