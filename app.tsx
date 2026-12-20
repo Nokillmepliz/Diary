@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { parse, total, type Item } from "./food";
 import { normalizeWeight, WeightInput } from "./WeightInput";
+import { ExerciseList } from "./ExerciseList";
 const key = "quiet-day-v1";
 const today = () =>
   new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
@@ -81,6 +82,9 @@ function App() {
   };
   function update(p: Partial<Day>, names = b.names) {
     save({ ...b, names, days: { ...b.days, [date]: { ...d, ...p } } });
+  }
+  function updateExercises(names: string[]) {
+    update({ names }, date === today() ? names : b.names);
   }
   const [k, p, f, c] = total(d.food),
     left = +b.kcal - k;
@@ -248,32 +252,15 @@ function App() {
               />
               {b.goal && " из " + b.goal}
             </label>
-            {d.names.map((x) => (
-              <div className="line" key={x}>
-                {x}
-                <input
-                  aria-label={x}
-                  type="number"
-                  min="0"
-                  placeholder="—"
-                  value={d.reps[x] || ""}
-                  onChange={(e) =>
-                    e.target.validity.valid &&
-                    update({ reps: { ...d.reps, [x]: e.target.value } })
-                  }
-                />
-                раз
-                <button
-                  aria-label="Убрать упражнение"
-                  onClick={() => {
-                    let names = d.names.filter((n) => n !== x);
-                    update({ names }, date === today() ? names : b.names);
-                  }}
-                >
-                  <X />
-                </button>
-              </div>
-            ))}
+            <ExerciseList
+              key={date}
+              names={d.names}
+              reps={d.reps}
+              onNames={updateExercises}
+              onReps={(name, value) =>
+                update({ reps: { ...d.reps, [name]: value } })
+              }
+            />
           </section>
         </div>
         <div className="right">
@@ -328,8 +315,7 @@ function App() {
               else {
                 let x = data.exercise.trim();
                 if (!x || d.names.includes(x)) return;
-                let names = [...d.names, x];
-                update({ names }, date === today() ? names : b.names);
+                updateExercises([...d.names, x]);
               }
               show("");
             }}

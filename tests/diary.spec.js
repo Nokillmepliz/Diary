@@ -115,16 +115,20 @@ test("Оба разделителя работают в целях и утрен
   await expect(weight).toHaveValue("");
 });
 
+async function addExercise(page, name, reps) {
+  await page.getByRole("button", { name: "Упражнение", exact: true }).click();
+  await page.getByPlaceholder("Например, приседания").fill(name);
+  await page.getByRole("button", { name: "Сохранить" }).click();
+  await page.getByLabel(name, { exact: true }).fill(reps);
+}
+
 test("Еда, шаги, упражнения и заметки сохраняются", async ({ page }) => {
   await page.getByRole("button", { name: "Добавить" }).click();
   await page.getByRole("combobox").fill("100 г яблоко, 100 г банан");
   await expect(page.locator("form")).toContainText("≈ 141 ккал");
   await page.getByRole("button", { name: "Сохранить" }).click();
   await page.getByLabel("Шаги").fill("6500");
-  await page.getByRole("button", { name: "Упражнение" }).click();
-  await page.getByPlaceholder("Например, приседания").fill("Приседания");
-  await page.getByRole("button", { name: "Сохранить" }).click();
-  await page.getByLabel("Приседания").fill("10");
+  await addExercise(page, "Приседания", "10");
   const note = page.getByPlaceholder("Что запомнилось сегодня?");
   await note.fill("Прогулка в парке");
   await page.reload();
@@ -133,4 +137,67 @@ test("Еда, шаги, упражнения и заметки сохраняю�
   await expect(page.getByLabel("Шаги")).toHaveValue("6500");
   await expect(page.getByLabel("Приседания")).toHaveValue("10");
   await expect(note).toHaveValue("Прогулка в парке");
+});
+
+test("Перетаскивание меняет порядок, сохраняя повторы и историю", async ({ page }, info) => {
+  const grip = (name) => page.getByRole("button", { name: "Переместить " + name });
+  const order = page.locator(".exercise > span");
+  const first = "Приседания";
+  const second = "Отжимания";
+  const third = "Выпады";
+  await addExercise(page, first, "10");
+  await expect(grip(first)).toHaveCount(0);
+  await addExercise(page, second, "7");
+  await addExercise(page, third, "12");
+  await grip(first).dragTo(grip(third));
+  await expect(order).toHaveText([second, third, first]);
+  await page.reload();
+  await expect(order).toHaveText([second, third, first]);
+  for (const [name, reps] of [[first, "10"], [second, "7"], [third, "12"]]) {
+    await expect(page.getByLabel(name, { exact: true })).toHaveValue(reps);
+  }
+  await page.screenshot({ path: info.outputPath("exercises.png"), fullPage: true });
+
+  await page.clock.setFixedTime(new Date("2026-12-19T09:00:00+03:00"));
+  await page.reload();
+  await expect(order).toHaveText([second, third, first]);
+  await expect(page.getByLabel(first, { exact: true })).toHaveValue("");
+  await grip(first).dragTo(grip(second));
+  await expect(order).toHaveText([first, second, third]);
+  await page.locator('input[type="date"]').fill("2026-12-18");
+  await expect(order).toHaveText([second, third, first]);
+  await grip(third).press("ArrowUp");
+  await expect(order).toHaveText([third, second, first]);
+  await expect(page.getByLabel(third, { exact: true })).toHaveValue("12");
+  await page.getByRole("button", { name: "Сегодня" }).click();
+  await expect(order).toHaveText([first, second, third]);
+  await page.clock.setFixedTime(new Date("2026-12-20T09:00:00+03:00"));
+  await page.reload();
+  await expect(order).toHaveText([first, second, third]);
+});
+
+test("Упражнения на узком экране, отмена и управление стрелками", async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const first = "Приседания с паузой";
+  const second = "Отжимания";
+  await addExercise(page, first, "15");
+  await addExercise(page, second, "8");
+  const grip = page.getByRole("button", { name: "Переместить " + first });
+  const order = page.locator(".exercise > span");
+  await grip.hover();
+  await page.mouse.down();
+  await page.getByRole("button", { name: "Переместить " + second }).hover();
+  await expect(page.locator(".moving")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(order).toHaveText([first, second]);
+  await grip.press("ArrowDown");
+  await expect(order).toHaveText([second, first]);
+  await page.reload();
+  await expect(order).toHaveText([second, first]);
+  await page.screenshot({ path: info.outputPath("exercises-mobile.png"), fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByRole("button", { name: "Убрать упражнение" }).first().click();
+  await expect(order).toHaveText([first]);
+  await expect(page.getByLabel(first, { exact: true })).toHaveValue("15");
 });

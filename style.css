@@ -169,6 +169,53 @@ form {
   border-top: 1px solid #eee;
   overflow-wrap: anywhere;
 }
+.exercises .exercise {
+  flex-wrap: nowrap;
+}
+.exercise > span {
+  min-width: 0;
+}
+.exercise .grip {
+  flex: none;
+  color: #577e69;
+  padding: 9px 6px;
+  touch-action: none;
+  cursor: grab;
+  background: transparent;
+}
+.grip:hover,
+.grip:focus-visible {
+  background: #edf2eb;
+}
+.dragging {
+  user-select: none;
+}
+.dragging .exercise {
+  transition: transform 120ms ease-out;
+}
+.dragging .moving {
+  position: relative;
+  z-index: 1;
+  border-radius: 12px;
+  background: #f5faf2;
+  box-shadow: 0 4px 14px #25493326;
+  transition: none;
+}
+.moving .grip {
+  cursor: grabbing;
+}
+.exercise-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dragging .exercise {
+    transition: none;
+  }
+}
 input {
   border: 1px solid #dae2d9;
   background: #fafbf7;
@@ -255,6 +302,13 @@ form h2 {
   margin-bottom: 12px;
 }
 @media (max-width: 850px) {
+  .exercise.line {
+    gap: 6px;
+  }
+  .exercise input[type="number"] {
+    flex: 0 0 68px;
+    padding: 10px 6px;
+  }
   .grid {
     grid-template-columns: 1fr;
   }
