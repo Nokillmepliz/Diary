@@ -80,9 +80,10 @@ const snapshot=page=>page.evaluate(()=>{
   return a ? JSON.parse(localStorage.getItem("quiet-day-drive:"+encodeURIComponent(a.client)+":"+encodeURIComponent(a.id))) : null;
 });
 async function open(page) {
-  if(await btn(page,"Статус синхронизации").count()) await btn(page,"Статус синхронизации").click();
+  if(await btn(page,"Синхронизация").isVisible()) await btn(page,"Синхронизация").click();
+  else if(await btn(page,"Статус синхронизации").isVisible()) await btn(page,"Статус синхронизации").click();
   else {
-    if(!await btn(page,"Синхронизация").count())await btn(page,"Настройки").click();
+    await btn(page,"Настройки").click();
     await btn(page,"Синхронизация").click();
   }
   await expect(panel(page)).toBeVisible();
@@ -217,7 +218,7 @@ test("при смене аккаунта чужая очередь не попа
     expect(drive.sent).toHaveLength(0);
     await page.evaluate(()=>window.testDriveIdentity="one");
     await btn(page,"Сменить аккаунт").click();
-    await btn(page,"Использовать этот аккаунт").click();
+    await btn(page,"Продолжить с Диска").click();
     expect((await snapshot(page)).pending).toEqual(queued);
     await sync(page);
     expect(drive.sent.map(x=>x.who)).toEqual(["one"]);
@@ -276,4 +277,90 @@ test("просроченный доступ не мешает локальной
     expect(j.book.days[day].note).toBe("Локальная заметка без токена");
     expect(j.pending.length).toBeGreaterThan(0);
   }finally{await context.close();}
+});
+
+test("после перезагрузки виден сохранённый аккаунт, повторный вход только скачивает новое",async({browser})=>{
+  const drive=fake();
+  const pc=await setup(browser,drive,"reopen",book());
+  const phone=await setup(browser,drive,"reopen",null,true);
+  try{
+    await expect(btn(pc.page,"Статус синхронизации")).toHaveAttribute("data-status","local");
+    await connect(pc.page,true,true);await sync(pc.page);
+    await expect(btn(pc.page,"Статус синхронизации")).toHaveAttribute("data-status","synced");
+    await connect(phone.page,true);await close(phone.page);
+    const next=book();
+    next.days[day].food.push(food("Тест с телефона",90,"phone-test"));
+    await applyBook(phone.page,next);await sync(phone.page);
+    const uploads=drive.sent.length;
+    await pc.page.reload();
+    await expect(btn(pc.page,"Статус синхронизации")).toHaveAttribute("data-status","notice");
+    await connect(pc.page,false);
+    await expect(panel(pc.page)).toContainText("Google Диск подключён");
+    await expect(panel(pc.page).getByRole("region",{name:"Предпросмотр подключения"})).toHaveCount(0);
+    expect((await snapshot(pc.page)).book.days[day].food.map(x=>x.id)).toEqual(["banana","phone-test"]);
+    expect(drive.sent).toHaveLength(uploads);
+    await expect(btn(pc.page,"Статус синхронизации")).toHaveAttribute("data-status","synced");
+  }finally{await pc.context.close();await phone.context.close();}
+});
+
+test("сохранённый журнал восстанавливается без предложения заново загрузить локальную копию",async({browser})=>{
+  const drive=fake();
+  const {context,page}=await setup(browser,drive,"lost-selection",book());
+  try{
+    await connect(page,true,true);await sync(page);
+    const uploads=drive.sent.length;
+    await page.evaluate(()=>localStorage.removeItem("quiet-day-drive-active"));
+    await page.reload();
+    await open(page);
+    await page.waitForFunction(()=>!!window.google?.accounts?.oauth2);
+    await btn(page,"Подключить Google Диск").click();
+    await expect(panel(page)).toContainText("Этот аккаунт уже использовался");
+    await expect(btn(page,"Загрузить локальный дневник")).toHaveCount(0);
+    await expect(btn(page,"Объединить и подключить")).toHaveCount(0);
+    await btn(page,"Продолжить с Диска").click();
+    expect((await snapshot(page)).book.days[day].food).toHaveLength(1);
+    expect((await snapshot(page)).pending).toHaveLength(0);
+    expect(drive.sent).toHaveLength(uploads);
+  }finally{await context.close();}
+});
+
+test("в другом браузере можно открыть облачную копию без объединения двух дневников",async({browser})=>{
+  const drive=fake();
+  const first=await setup(browser,drive,"another-browser",book());
+  const other=await setup(browser,drive,"another-browser",book(),true);
+  try{
+    await connect(first.page,true,true);await sync(first.page);
+    await open(other.page);
+    await other.page.waitForFunction(()=>!!window.google?.accounts?.oauth2);
+    await btn(other.page,"Подключить Google Диск").click();
+    await expect(btn(other.page,"Подключить без загрузки локальных записей")).toBeVisible();
+    await expect(btn(other.page,"Объединить и подключить")).toHaveCount(0);
+    await btn(other.page,"Добавить записи этого браузера…").click();
+    await expect(panel(other.page)).toContainText("могут задвоиться");
+    await btn(other.page,"Не объединять").click();
+    await btn(other.page,"Подключить без загрузки локальных записей").click();
+    const j=await snapshot(other.page);
+    expect(j.book.days[day].food).toHaveLength(1);
+    expect(j.pending).toHaveLength(0);
+    expect(drive.sent).toHaveLength(1);
+  }finally{await first.context.close();await other.context.close();}
+});
+
+test("открытая вкладка сама получает правки с другого устройства",async({browser})=>{
+  test.setTimeout(55000);
+  const drive=fake();
+  const watcher=await setup(browser,drive,"poll",book(),false,true);
+  const phone=await setup(browser,drive,"poll",null,true);
+  try{
+    await connect(watcher.page,true,true);
+    await expect.poll(async()=> (await snapshot(watcher.page)).pending.length).toBe(0);
+    await close(watcher.page);
+    await connect(phone.page,true);
+    await close(phone.page);
+    const next=book();
+    next.days[day].note="Приехало без перезагрузки вкладки";
+    await applyBook(phone.page,next);await sync(phone.page);
+    await expect(watcher.page.getByPlaceholder("Что запомнилось сегодня?"))
+      .toHaveValue(next.days[day].note,{timeout:35000});
+  }finally{await watcher.context.close();await phone.context.close();}
 });

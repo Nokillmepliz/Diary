@@ -43,7 +43,7 @@ export class DriveError extends Error {
   }
 }
 
-export function startGoogle(client: string, hint?: string): Promise<Drive> {
+export function startGoogle(client: string, hint?: string, pickAccount = true): Promise<Drive> {
   const api = oauth();
   if (!api) return Promise.reject(new Error("Google ещё не загрузился. Повторите нажатие."));
   return new Promise((ok,fail) => {
@@ -59,7 +59,7 @@ export function startGoogle(client: string, hint?: string): Promise<Drive> {
         const drive = new Drive(token.access_token, Date.now() + expires * 1000, client);
         drive.identify().then(() => ok(drive),fail);
       },
-    }).requestAccessToken({ prompt: "select_account", login_hint: hint });
+    }).requestAccessToken({ prompt: pickAccount || !hint ? "select_account" : "", login_hint: hint });
   });
 }
 

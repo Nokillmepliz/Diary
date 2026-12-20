@@ -27,7 +27,7 @@ function device() {
   return deviceId;
 }
 
-export type Connection = { drive: Drive; cloud: Journal; diskRaw: string | null; localAccount: Account | null };
+export type Connection = { drive: Drive; cloud: Journal; diskRaw: string | null; localAccount: Account | null; knownHere: boolean };
 
 export function useDiarySync(onBook: (book: Book | null) => void, auto = false) {
   const [account,setAccount] = useState(active);
@@ -87,8 +87,9 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
     const localAccount = a.current;
     const diskRaw = localStorage.getItem(k);
     const cached = loadJournal(who);
-    const cloud = receive(cached,await drive.list(cached.files));
-    return { drive, cloud, diskRaw, localAccount };
+    const merged = receive(cached,await drive.list(cached.files));
+    const cloud = merged.pending.length ? merged : { ...merged, syncedAt: Date.now() };
+    return { drive, cloud, diskRaw, localAccount, knownHere: !!cached.book || cached.ops.length > 0 };
   }
 
   function activate(connection: Connection, local: Book | null) {
@@ -98,7 +99,8 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
         localStorage.getItem(k) !== diskRaw)
       throw new Error("Дневник изменился. Подключите аккаунт снова.");
     if (!drive.valid) throw new DriveError(401);
-    if (local && localAccount) throw new Error("Нельзя импортировать записи другого аккаунта.");
+    if (local && (localAccount || connection.knownHere))
+      throw new Error("Для сохранённого аккаунта откройте копию с Диска без повторного импорта.");
     const next = local ? change(cloud,local,device(),true) : cloud;
     const raw = JSON.stringify(next);
     localStorage.setItem(k,raw);
@@ -210,7 +212,12 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
     window.addEventListener("offline",offline);
     window.addEventListener("focus",focus);
     document.addEventListener("visibilitychange",focus);
+    const check = auto ? window.setInterval(() => {
+      if (navigator.onLine && document.visibilityState === "visible" && auth.current?.valid)
+        void sync();
+    },30_000) : undefined;
     return ()=> {
+      if (check !== undefined) window.clearInterval(check);
       window.removeEventListener("storage",storage);
       window.removeEventListener("online",online);
       window.removeEventListener("offline",offline);
@@ -236,13 +243,16 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
   try { if (journal) conflicts=materialize(journal.ops).conflicts; }
   catch { storageError="Локальный журнал не читается. Не очищайте данные браузера."; }
   const authorized = !!auth.current?.valid;
-  const status = busy ? "Отправляется…" :
+  const status = !account ? "Google Диск не подключён в этом браузере" :
+    busy ? "Отправляется…" :
     !online ? "Сохранено на устройстве · нет сети" :
     !authorized ? "Подключить Google снова" :
     journal?.pending.length ? "Сохранено на устройстве · ждёт отправки" :
     error ? "Сохранено на устройстве · Диск недоступен" :
     journal?.syncedAt ? "Синхронизировано" : "Готово к синхронизации";
-  return { account, authorized, busy, error:storageError || error, status, conflicts,
-    pending:journal?.pending.length ?? 0, save, sync, prepare, activate, resolve, detach };
+  const badge = !account ? "local" : busy ? "busy" : conflicts.length || storageError || error || !authorized ? "notice" :
+    !online || journal?.pending.length ? "waiting" : journal?.syncedAt ? "synced" : "waiting";
+  return { account, authorized, busy, error:storageError || error, status, conflicts, badge,
+    syncedAt:journal?.syncedAt, pending:journal?.pending.length ?? 0, save, sync, prepare, activate, resolve, detach };
 }
 export type DiarySync = ReturnType<typeof useDiarySync>;

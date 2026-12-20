@@ -16,7 +16,7 @@ import {
   Check,
   Activity,
   History,
-  Cloud,
+  Cloud, CloudCheck, CloudOff, CloudAlert, CloudUpload, LoaderCircle,
 } from "lucide-react";
 import { newFoodEntry, total, type Item } from "./food";
 import { RepeatFood } from "./RepeatFood";
@@ -308,8 +308,14 @@ function App() {
               ? "✓ Сохранено на устройстве"
               : ""}
         </small>
-        {sync.account && <button aria-label="Статус синхронизации" title={sync.status} onClick={() => show("sync")}>
-          <Cloud />{sync.conflicts.length ? <span>{sync.conflicts.length}</span> : null}
+        {hosted && (book || sync.account) && <button className="sync-badge" data-status={sync.badge}
+          aria-label="Статус синхронизации" title={sync.status} aria-describedby="sync-badge-state"
+          onClick={() => show("sync")}>
+          {sync.badge === "synced" ? <CloudCheck /> : sync.badge === "notice" ? <CloudAlert /> :
+            sync.badge === "waiting" ? <CloudUpload /> : sync.badge === "busy" ? <LoaderCircle /> :
+            sync.account ? <Cloud /> : <CloudOff />}
+          <span id="sync-badge-state" className="sync-badge-description">{sync.status}</span>
+          {!!sync.conflicts.length && <span>{sync.conflicts.length}</span>}
         </button>}
         <button aria-label="Настройки" onClick={() => show("settings")}>
           <Settings2 />

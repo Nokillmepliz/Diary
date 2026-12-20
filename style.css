@@ -1135,3 +1135,10 @@ form h2 {
 .sync-conflict { min-width: 0; border: 1px solid #d5e0d8; border-radius: .65rem; }
 .sync-option { display: flex; flex-wrap: wrap; gap: .4rem; margin-block: .5rem; align-items: center; justify-content: space-between; }
 .sync-option small { display: block; opacity: .8; }
+.sync-badge { flex: 0 0 auto; gap: .35rem; padding-inline: .85rem; }
+.sync-badge[data-status="synced"] { color: #21643b; background: #e4f2e7; }
+.sync-badge[data-status="notice"] { color: #7c441a; background: #fff0d9; }
+.sync-badge[data-status="waiting"], .sync-badge[data-status="busy"] { color: #3a566b; background: #e7eff4; }
+.sync-badge[data-status="local"] { color: #62726a; }
+.sync-badge-description { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sync-summary { display: inline; font: inherit; font-weight: 700; }

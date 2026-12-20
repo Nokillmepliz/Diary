@@ -23,6 +23,7 @@ export function DiarySync({ sync, book, close, local, auto, setAuto }: Props) {
   const [ready,setReady] = useState(false);
   const [pending,setPending] = useState(false);
   const [preview,setPreview] = useState<Connection | null>(null);
+  const [askMerge,setAskMerge] = useState(false);
   const [error,setError] = useState("");
   useEffect(()=>{
     mounted.current=true;
@@ -46,10 +47,12 @@ export function DiarySync({ sync, book, close, local, auto, setAuto }: Props) {
 
   function enable(includeLocal: boolean, connection = preview) {
     if (!connection) return;
+    if (includeLocal && connection.knownHere) return;
     // Публичный идентификатор клиента, не секрет. Токен живёт только в памяти.
     localStorage.setItem(clientSetting,connection.drive.account.client);
     sync.activate(connection,includeLocal ? localCandidate : null);
     setPreview(null);
+    setAskMerge(false);
   }
 
   function connect() {
@@ -62,10 +65,15 @@ export function DiarySync({ sync, book, close, local, auto, setAuto }: Props) {
     }
     setPending(true);
     // Вызов popup остаётся непосредственно в обработчике клика.
-    void startGoogle(client,sync.account?.email).then(drive=>sync.prepare(drive)).then(connection=>{
+    const reconnect = !!sync.account && !sync.authorized && client === sync.account.client;
+    void startGoogle(client,reconnect ? sync.account?.email : undefined,!reconnect).then(drive=>{
+      if (reconnect && !sameAccount(sync.account,drive.account))
+        throw new Error("Выбран другой аккаунт. Повторите вход с сохранённым аккаунтом дневника.");
+      return sync.prepare(drive);
+    }).then(connection=>{
       if (!mounted.current) return;
       if (sync.account && sameAccount(sync.account,connection.drive.account)) enable(false,connection);
-      else setPreview(connection);
+      else { setAskMerge(false); setPreview(connection); }
     }).catch((e)=>{ if(mounted.current) setError(e instanceof Error ? e.message : "Не удалось подключить Диск."); })
       .finally(()=>{ if(mounted.current) setPending(false); });
   }
@@ -78,9 +86,12 @@ export function DiarySync({ sync, book, close, local, auto, setAuto }: Props) {
       </h2>
       {!hosted ? <p>Google Диск подключается на сайте, а не в локальном HTML-файле. Перенесите историю на сайт через «Резервная копия».</p> : (
         <>
-          {!sync.account && <p>Дневник работает без входа. Для общих записей на своих устройствах подключите один Google-аккаунт.</p>}
+          {!sync.account && <p>Google Диск не подключён в этом браузере. Если дневник уже есть на Диске, войдите в тот же аккаунт, чтобы открыть его без повторной загрузки.</p>}
           {sync.account && <>
-            <p>{sync.account.email || "Google Диск подключён"} · <span role="status">{sync.status}</span></p>
+            <p><strong className="sync-summary">Google Диск подключён</strong>{sync.account.email && " · " + sync.account.email}</p>
+            <p role="status">{sync.status}</p>
+            {sync.syncedAt !== undefined && <p>Последняя синхронизация: {new Date(sync.syncedAt).toLocaleString("ru")}</p>}
+            {!sync.authorized && <p>Копия сохранена. Повторный вход обновит доступ и подтянет изменения, не загружая локальный дневник заново.</p>}
             {sync.pending > 0 && <p>Изменений в очереди: {sync.pending}</p>}
             <label>
               <input type="checkbox" checked={auto} onChange={(e)=>action(()=>setAuto(e.target.checked))} />
@@ -112,16 +123,29 @@ export function DiarySync({ sync, book, close, local, auto, setAuto }: Props) {
           {preview && <section className="backup-preview" aria-label="Предпросмотр подключения">
             <h3>Подключить: {title}</h3>
             <p>Дней на Диске и в копии аккаунта на этом устройстве: {countDays(preview.cloud.book)}</p>
-            {localCandidate && <p>Дней в локальном дневнике: {countDays(localCandidate)}. Подтвердите загрузку или оставьте локальную историю отдельно. При объединении отличающиеся варианты не удаляются.</p>}
+            {preview.knownHere && <p>Этот аккаунт уже использовался в этом браузере. Откроем сохранённый дневник и изменения с Диска. Повторно загружать локальные записи не нужно.</p>}
+            {localCandidate && !preview.knownHere && <p>Дней в локальном дневнике этого браузера: {countDays(localCandidate)}. Локальная копия останется доступна отдельно.</p>}
             {sync.account && <p>Записи и очередь прежнего аккаунта останутся отдельно на устройстве.</p>}
             <div className="backup-actions">
-              {localCandidate && <button className="primary" type="button"
-                onClick={()=>action(()=>enable(true))}>{preview.cloud.book ? "Объединить и подключить" : "Загрузить локальный дневник"}</button>}
-              <button type="button" onClick={()=>action(()=>enable(false))}>
-                {localCandidate ? "Подключить без загрузки локальных записей" : "Использовать этот аккаунт"}
+              {!preview.cloud.book && localCandidate && !preview.knownHere &&
+                <button className="primary" type="button" onClick={()=>action(()=>enable(true))}>Загрузить локальный дневник</button>}
+              <button className={preview.cloud.book || !localCandidate ? "primary" : undefined}
+                type="button" onClick={()=>action(()=>enable(false))}>
+                {preview.knownHere ? "Продолжить с Диска" :
+                  localCandidate ? "Подключить без загрузки локальных записей" : "Использовать этот аккаунт"}
               </button>
-              <button type="button" onClick={()=>setPreview(null)}>Отмена подключения</button>
+              {preview.cloud.book && localCandidate && !preview.knownHere && !askMerge &&
+                <button type="button" onClick={()=>setAskMerge(true)}>Добавить записи этого браузера…</button>}
+              <button type="button" onClick={()=>{setPreview(null);setAskMerge(false);}}>Отмена подключения</button>
             </div>
+            {askMerge && localCandidate && preview.cloud.book && !preview.knownHere &&
+              <div className="backup-preview">
+                <p>Объединяйте только независимые записи. Если эта история уже есть на Диске, одинаковые порции без общих ID могут задвоиться. Безопаснее оставить её отдельно.</p>
+                <div className="backup-actions">
+                  <button type="button" onClick={()=>action(()=>enable(true))}>Объединить и подключить</button>
+                  <button type="button" onClick={()=>setAskMerge(false)}>Не объединять</button>
+                </div>
+              </div>}
           </section>}
           {sync.conflicts.length > 0 && <section className="backup-preview" aria-label="Конфликты синхронизации">
             <h3>Не выбран вариант: {sync.conflicts.length}</h3>
