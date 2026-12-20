@@ -2,7 +2,7 @@ import React, { useState as state } from "react";
 import { Check, Minus, Plus, Settings2, Sprout, X } from "lucide-react";
 import { foodSeparator, total, type Item } from "./food";
 import {
-  cardId, catalog, changeNutrient, countPortion, productKey,
+  cardId, changeNutrient, countPortion, nameTaken, productKey,
   type Nutrition, type Product, type Unit,
 } from "./foodEditor";
 
@@ -116,12 +116,16 @@ export function ProductCard({ product, products, onSave, onClose, affected, erro
   }));
   const correcting = affected !== undefined;
   const ambiguous = affected === 0;
-  const duplicate = !product && catalog(products).has(productKey(name));
-  const multiple = !product && foodSeparator.test(name);
+  const editable = !product || (correcting && !ambiguous);
+  const nameError = !editable ? "" :
+    !name.trim() ? "Введите название продукта." :
+    nameTaken(name, products, product) ? "Продукт с таким названием уже есть в справочнике." :
+    foodSeparator.test(name) ? "Введите одно название без разделителей списка." : "";
+  const showError = !!nameError && (!!product || !!name);
   return (
     <form onSubmit={(e) => {
       e.preventDefault();
-      if (!name.trim() || ambiguous || duplicate || multiple || (unit === "pieces" && !weight) ||
+      if (nameError || ambiguous || (unit === "pieces" && !weight) ||
         ![0, 1, 2, 3].every((i) => Number.isFinite(values.v[i]))) return;
       onSave({
         id: product ? cardId(product) : crypto.randomUUID(),
@@ -135,11 +139,11 @@ export function ProductCard({ product, products, onSave, onClose, affected, erro
       </h2>
       <label className="product-name">
         Название
-        <input required autoFocus={!product} readOnly={!!product} value={name}
+        <input required autoFocus={editable} readOnly={!editable} value={name}
+          aria-invalid={showError} aria-describedby={showError ? "product-name-error" : undefined}
           onChange={(e) => rename(e.target.value)} />
       </label>
-      {duplicate && <small role="alert">Продукт уже есть в справочнике. Выберите его в подсказках.</small>}
-      {multiple && <small role="alert">Введите одно название без разделителей списка.</small>}
+      {showError && <small id="product-name-error" role="alert">{nameError}</small>}
       {!ambiguous && <UnitFields name={name} unit={unit} weight={weight}
         onChange={(next, grams) => { setUnit(next); setWeight(grams); }} />}
       <div>
@@ -149,11 +153,11 @@ export function ProductCard({ product, products, onSave, onClose, affected, erro
       </div>
       {ambiguous ? <small role="alert">Не удалось однозначно определить карточку. Записи останутся без изменений.</small>
         : correcting && <small role="status">
-        Изменение КБЖУ обновит записи за все даты. Количество записей — {affected}.
+        Название и КБЖУ изменятся за все даты. Количество записей — {affected}.
         Вес и количество в них сохранятся.
       </small>}
       {error && <small role="alert">{error}</small>}
-      <button className="primary submit" disabled={ambiguous || duplicate || multiple || !name.trim()}>
+      <button className="primary submit" disabled={ambiguous || !!nameError}>
         <Check /> Сохранить продукт
       </button>
       {correcting && <button type="button" onClick={onClose}>Отмена</button>}
@@ -242,7 +246,7 @@ export function EditablePortion({ item, portion, onChange }: {
   );
 }
 
-type ProductEdit = { product: Product; count: number; save: (card: Product) => boolean };
+type ProductEdit = { product: Product; products?: Product[]; count: number; save: (card: Product) => boolean };
 
 export function PortionEditor({ item, onSave, onClose, onEditProduct }: {
   item: Item;
@@ -255,8 +259,8 @@ export function PortionEditor({ item, onSave, onClose, onEditProduct }: {
   const [edit, setEdit] = state<ProductEdit | null>();
   const [error, setError] = state("");
   const [draft, setPortion] = state(item);
-  // Вес остаётся черновиком, а КБЖУ берём из уже сохранённой записи.
-  const portion = { ...draft, v: item.v };
+  // Вес остаётся черновиком, название и КБЖУ берём из сохранённой записи.
+  const portion = { ...draft, name: item.name, v: item.v };
   const valid = validPortion(portion);
   const [kcal, ...macros] = total([portion]);
   function back() {
@@ -270,7 +274,7 @@ export function PortionEditor({ item, onSave, onClose, onEditProduct }: {
         if (edit !== undefined) { event.preventDefault(); back(); }
       }}>
       {edit !== undefined ? <ProductCard product={edit?.product ?? item} affected={edit?.count ?? 0}
-        onClose={back} error={error}
+        products={edit?.products} onClose={back} error={error}
         onSave={(card) => {
           if (edit?.save(card)) back();
           else setError("Не удалось сохранить изменения. Проверьте хранилище браузера.");

@@ -214,12 +214,11 @@ function App() {
     if (!history) return;
     const { product, count, correctedDays } = history;
     return {
-      product, count,
+      product, count, products: b.products,
       save(card: Product) {
-        const changed = card.v.some((n, i) => n !== product.v[i]);
         const next = {
           ...b, products: upsertProduct(b.products, card),
-          days: changed ? correctedDays(card.v) : b.days,
+          days: correctedDays(card),
         };
         // Карточку и историю записываем одним вызовом. При ошибке оставляем черновик.
         if (!persist(next)) return false;

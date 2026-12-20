@@ -55,13 +55,17 @@ export function productHistory<D extends { food: Item[] }>(
       if (lookup.identify(item, product) === id) linked.add(item);
     }
   }
-  function correctedDays(v: number[]) {
+  const correctedDays = (card: Product) => {
+    const changes: Partial<Pick<Item, "name" | "v">> = {};
+    if (card.name !== product.name) changes.name = card.name;
+    if (card.v.some((n, i) => n !== product.v[i])) changes.v = card.v;
+    if (!changes.name && !changes.v) return days;
     const next = { ...days };
     for (const [date, day] of Object.entries(days)) {
       if (!day.food.some((item) => linked.has(item))) continue;
-      next[date] = { ...day, food: day.food.map((item) => linked.has(item) ? { ...item, v } : item) };
+      next[date] = { ...day, food: day.food.map((item) => linked.has(item) ? { ...item, ...changes } : item) };
     }
     return next;
-  }
+  };
   return { product, count: linked.size, correctedDays };
 }

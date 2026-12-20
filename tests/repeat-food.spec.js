@@ -134,6 +134,73 @@ test("Правка продукта из старой записи отлича�
   await expect(entry(page, 7)).toContainText("900 г");
 });
 
+test("Переименование встроенного салата, копии и старой порции, затем правка белка", async ({ page }) => {
+  await add(page, 19, "Салат 150 г, Рис 100 г");
+  await destination(page).fill(day(20));
+  await repeat(page);
+  await checks(page).first().check();
+  await button(page, "Добавить 1 позицию").click();
+  const before = await book(page);
+  const old = { name: "100 г САЛАТ", g: 100, v: [75, 4, 5, 6] };
+  const similar = { name: "Салат с сыром", g: 100, v: [135, 9, 8, 6] };
+  before.products = [{ name: similar.name, v: similar.v }];
+  before.days[day(20)].food.push(old, similar);
+  await page.evaluate((b) => localStorage.setItem("quiet-day-v1", JSON.stringify(b)), before);
+  await page.reload();
+  await entry(page, 0).click();
+  await nutrient(page, "Вес порции Салат").fill("175");
+  await editCard(page);
+  const field = nutrient(page, "Название");
+  await nutrient(page, "Белки").fill("14");
+  for (const invalid of ["  ", "  рИс ", " САЛАТ   с   сыром "]) {
+    await field.fill(invalid);
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(button(page, "Сохранить продукт")).toBeDisabled();
+    await field.press("Enter");
+    expect(await book(page)).toEqual(before);
+  }
+  await field.fill("сАЛАТ");
+  await expect(button(page, "Сохранить продукт")).toBeEnabled();
+  await button(page, "Отмена").click();
+  expect(await book(page)).toEqual(before);
+  await editCard(page);
+  const name = "Салат домашний";
+  await field.fill("  " + name + "  ");
+  await saveCard(page);
+  await expect(nutrient(page, "Вес порции " + name)).toHaveValue("175");
+  await button(page, "Закрыть без сохранения").click();
+  const renamed = await book(page);
+  const expected = structuredClone(before.days);
+  for (const row of [expected[day(19)].food[0], ...expected[day(20)].food.slice(0, 2)])
+    row.name = name;
+  expect(renamed.days).toEqual(expected);
+  expect(renamed.products[1].id).toBe(before.days[day(19)].food[0].productId);
+  await page.reload();
+  await button(page, "Добавить").click();
+  await page.getByRole("combobox").fill("Сала");
+  await expect(page.getByRole("option", { name, exact: true })).toHaveCount(1);
+  await expect(page.getByRole("option", { name: "Салат", exact: true })).toHaveCount(0);
+  await page.reload();
+  await entry(page, 1).click();
+  await editCard(page);
+  await field.fill(name.toUpperCase());
+  await nutrient(page, "Белки").fill("10");
+  await saveCard(page);
+  await button(page, "Сохранить изменения").click();
+  await page.reload();
+  await expect(page.locator(".macros b").first()).toHaveText("34 г");
+  const after = await book(page);
+  expect(after.products[1].id).toBe(renamed.products[1].id);
+  for (const row of [expected[day(19)].food[0], ...expected[day(20)].food.slice(0, 2)]) {
+    row.name = name.toUpperCase();
+    row.v = [70, 10, 4, 7];
+  }
+  expect(after.days).toEqual(expected);
+  await destination(page).fill(day(19));
+  await expect(page.locator(".macros b").first()).toHaveText("18 г");
+});
+
 test("Правка продукта различает карточки с одинаковым названием и пропускает неоднозначную историю", async ({ page }) => {
   const data = await book(page);
   const name = "Салат летний";
@@ -146,19 +213,22 @@ test("Правка продукта различает карточки с од�
   ] };
   await page.evaluate((b) => localStorage.setItem("quiet-day-v1", JSON.stringify(b)), data);
   await page.reload();
-  await entry(page, 0).click();
-  await editCard(page);
-  await nutrient(page, "ккал").fill("145");
-  await saveCard(page);
-  const updated = await book(page);
-  expect(updated.products.map((p) => p.v[0])).toEqual([145, 130]);
-  expect(updated.days[day(20)].food.map((p) => p.v[0])).toEqual([145, 130, 130, 145]);
-  await button(page, "Закрыть без сохранения").click();
   await entry(page, 2).click();
   await editCard(page);
   await expect(page.getByRole("alert")).toContainText("Не удалось однозначно определить карточку");
   await expect(button(page, "Сохранить продукт")).toBeDisabled();
-  expect(await book(page)).toEqual(updated);
+  await button(page, "Отмена").click();
+  await button(page, "Закрыть без сохранения").click();
+  await entry(page, 0).click();
+  await editCard(page);
+  await nutrient(page, "ккал").fill("145");
+  await expect(button(page, "Сохранить продукт")).toBeDisabled();
+  await nutrient(page, "Название").fill("Салат летний с томатами");
+  await saveCard(page);
+  const updated = await book(page);
+  expect(updated.products.map((p) => p.v[0])).toEqual([145, 130]);
+  expect(updated.days[day(20)].food.map((p) => p.v[0])).toEqual([145, 130, 130, 145]);
+  expect(updated.days[day(20)].food[2]).toEqual(row);
 });
 
 test("Правка продукта восстанавливает отсутствующую карточку по полному названию", async ({ page }) => {

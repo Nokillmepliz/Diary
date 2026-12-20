@@ -8,7 +8,7 @@ export function productKey(name: string) {
   return /^(яйц[аоу]|яиц|яйцом|яйцами)$/.test(key) ? "яйцо" : key;
 }
 
-// Встроенные и старые карточки не имеют UUID. Их полное название неизменяемо.
+// При первом сохранении фиксируем ключ исходного названия до переименования.
 export const cardId = (card: Product) => card.id ?? "catalog:" + productKey(card.name);
 
 const choices =
@@ -19,7 +19,18 @@ const builtins = [...choices.split("|"), "Творог 5%", "Молоко 2,5%"]
 }));
 
 export function catalog(custom: Product[] = []) {
-  return new Map([...builtins, ...custom].map((p) => [productKey(p.name), p]));
+  // Переименованная встроенная карточка заменяет исходную по ID.
+  const overrides = new Set(custom.map(cardId));
+  const active = builtins.filter((p) => !overrides.has(cardId(p)));
+  return new Map([...active, ...custom].map((p) => [productKey(p.name), p]));
+}
+
+export function nameTaken(name: string, custom: Product[] = [], self: Product | null = null) {
+  const key = productKey(name);
+  const other = (p: Product) => productKey(p.name) === key && (!self || cardId(p) !== cardId(self));
+  // В старом справочнике возможны несколько карточек с одним ключом.
+  const match = catalog(custom).get(key);
+  return (match && other(match)) || custom.some(other);
 }
 
 export function upsertProduct(custom: Product[] = [], card: Product) {
