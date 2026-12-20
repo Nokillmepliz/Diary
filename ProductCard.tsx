@@ -112,7 +112,7 @@ export function ProductCard({ product, products, onSave, onClose, affected, erro
   const [weight, setWeight] = state(product?.pieceWeight ?? 0);
   const [values, setValues] = state<Nutrition>(() => ({
     v: product?.v ?? [],
-    nutrition: product?.v.map((n) => String(n).replace(".", ",")),
+    nutrition: product?.v?.map((n) => n == null ? "" : String(n).replace(".", ",")),
   }));
   const correcting = affected !== undefined;
   const ambiguous = affected === 0;
@@ -216,10 +216,12 @@ export function FoodPortion({ item, title = item.name, onSettings, onCount, onGr
   );
 }
 
+export const macroNames = ["Белки", "Жиры", "Углеводы"];
+
 export function Macros({ values }: { values: number[] }) {
   return (
     <div className="macros">
-      {["Белки", "Жиры", "Углеводы"].map((name, i) => (
+      {macroNames.map((name, i) => (
         <span key={name}>{name} <b>{values[i]} г</b></span>
       ))}
     </div>

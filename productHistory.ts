@@ -35,7 +35,7 @@ export function productLookup(custom: Product[] = []) {
     if (byName.has(productKey(name))) return;
     // Свободная запись без карточки. Создадим её только после подтверждения.
     return {
-      id: item.productId ?? crypto.randomUUID(), name, v: item.v,
+      id: item.productId ?? crypto.randomUUID(), name, v: item.v ?? [],
       ...(item.pieces && { unit: "pieces", pieceWeight: item.pieceWeight ?? item.g / item.pieces }),
     };
   }

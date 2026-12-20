@@ -130,5 +130,5 @@ export function parseItem(name: string, measure = readAmount(name)): Item {
 }
 export const total = (a: Item[]) =>
   [0, 1, 2, 3].map((i) =>
-    Math.round(a.reduce((sum, x) => sum + (x.g * (x.v[i] || 0)) / 100, 0)),
+    Math.round(a.reduce((sum, x) => sum + (x.g * (x.v?.[i] || 0)) / 100, 0)),
   );

@@ -419,7 +419,7 @@ progress::-webkit-progress-value {
   font-size: 1.4rem;
   margin-bottom: 1.6rem;
 }
-.macros span:before {
+.macros > :before {
   content: "";
   display: inline-block;
   width: 0.9rem;
@@ -428,11 +428,84 @@ progress::-webkit-progress-value {
   background: #7aab91;
   margin-right: 0.6rem;
 }
-.macros span:nth-child(2):before {
+.macros > :nth-child(2):before {
   background: #dea468;
 }
-.macros span:last-child:before {
+.macros > :last-child:before {
   background: #9896be;
+}
+.nutrition-list[data-macro="0"] {
+  --tint: #e8f4eb;
+  --ink: #256342;
+}
+.nutrition-list[data-macro="1"] {
+  --tint: #fff0dd;
+  --ink: #914b11;
+}
+.nutrition-list[data-macro="2"] {
+  --tint: #f0edfc;
+  --ink: #5e5089;
+}
+.macro-controls {
+  margin: -0.5rem -0.6rem 1rem;
+  gap: 0.3rem;
+}
+.macro-controls button {
+  display: block;
+  font: inherit;
+  padding: 0.6rem;
+  min-height: 3.6rem;
+  background: transparent;
+}
+.macro-controls button:hover {
+  background: #edf2eb;
+}
+.macro-controls button[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+.nutrition-list[data-macro] .food-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.2rem 0.8rem;
+}
+.macro-amount {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+}
+.macro-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.nutrition-list[data-macro] .food-entry .end {
+  font-size: 0.9em;
+  color: #607367;
+}
+.nutrition-list .macro-source .food-entry {
+  background: var(--tint);
+  box-shadow: 0 0 0 0.5rem var(--tint);
+  border-radius: 0.7rem;
+}
+.macro-source .macro-amount {
+  font-weight: 700;
+  color: var(--ink);
+}
+@container (max-width: 35rem) {
+  .macro-controls {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .macro-controls b {
+    display: block;
+    margin-top: 0.2rem;
+  }
 }
 p {
   line-height: 1.5;

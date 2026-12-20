@@ -25,7 +25,8 @@ import {
   foodParts, instrumentalKeys, matchingKeys, productKey, saveFood, upsertProduct,
   type FoodDraft, type Product,
 } from "./foodEditor";
-import { FoodPortion, Macros, NutritionFields, PortionEditor, ProductCard, UnitFields } from "./ProductCard";
+import { FoodPortion, NutritionFields, PortionEditor, ProductCard, UnitFields } from "./ProductCard";
+import { NutritionList } from "./NutritionList";
 import { normalizeWeight, WeightInput } from "./WeightInput";
 import { ExerciseList } from "./ExerciseList";
 const key = "quiet-day-v1";
@@ -378,30 +379,8 @@ function App() {
             </span>
           </div>
           <progress max={+b.kcal || 1} value={k} />
-          <Macros values={[p, f, c]} />
-          {!d.food.length && <p>Здесь появятся продукты и порции за день.</p>}
-          {d.food.map((a, i) => (
-            <div className="line" key={i}>
-              <button className="food-entry" title="Изменить порцию" aria-haspopup="dialog"
-                onClick={() => editPortion(i)}>
-                <span>{a.name}</span>
-                <small>
-                  {a.pieces != null && a.pieces + " шт. · "}
-                  {a.estimated ? "≈ " : ""}
-                  {a.g.toLocaleString("ru-RU")} г
-                </small>
-                <span className="end">{total([a])[0]} ккал</span>
-              </button>
-              <button
-                aria-label="Убрать"
-                onClick={() =>
-                  update({ food: d.food.filter((_, j) => i !== j) })
-                }
-              >
-                <X />
-              </button>
-            </div>
-          ))}
+          <NutritionList key={date} food={d.food} values={[p, f, c]} onEdit={editPortion}
+            onRemove={(index) => update({ food: d.food.filter((_, j) => j !== index) })} />
           {k > 400 && c * 4 > k * 0.65 && p * 4 < k * 0.12 && (
             <p>Хочется добавить белка? Можно взять творог или яйцо.</p>
           )}
