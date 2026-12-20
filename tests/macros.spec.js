@@ -9,9 +9,17 @@ const amounts = (page) => page.locator(".macro-amount");
 const book = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("quiet-day-v1")));
 const fat = (page) => page.getByRole("button", { name: /^Жиры / });
 
-async function calorieWeights(page) {
-  return page.locator(".food-entry .end").evaluateAll((labels) =>
-    labels.map((label) => Number(getComputedStyle(label).fontWeight)));
+async function rowStyles(page) {
+  return rows(page).evaluateAll((entries) => entries.map((entry) => {
+    const kcal = getComputedStyle(entry.querySelector(".end"));
+    const grams = entry.querySelector(".macro-amount");
+    return {
+      kcalColor: kcal.color,
+      kcalWeight: Number(kcal.fontWeight),
+      gramsColor: grams && getComputedStyle(grams).color,
+      portionColor: getComputedStyle(entry.querySelector("small")).color,
+    };
+  }));
 }
 
 async function seed(page, food) {
@@ -48,9 +56,22 @@ test("Источники БЖУ за порцию, клавиатура, сме�
   const selected = page.locator(".macros [aria-pressed=true]");
   await expect(selected).toHaveCount(0);
   await expect(amounts(page)).toHaveCount(0);
-  const normal = await calorieWeights(page);
-  const checkBold = async (indices) => {
-    expect(await calorieWeights(page)).toEqual(normal.map((w, i) => indices.includes(i) ? 700 : w));
+  const normal = await rowStyles(page);
+  const checkHighlight = async (indices) => {
+    const ink = await selected.evaluate((el) => getComputedStyle(el).color);
+    const styles = await rowStyles(page);
+    for (const [i, style] of styles.entries()) {
+      expect(style.portionColor).toBe(normal[i].portionColor);
+      if (indices.includes(i)) {
+        expect(style.gramsColor).toBe(ink);
+        expect(style.kcalColor).toBe(style.gramsColor);
+        expect(style.kcalWeight).toBe(700);
+      } else {
+        expect(style.gramsColor).toBe(normal[i].kcalColor);
+        expect(style.kcalColor).toBe("rgb(96, 115, 103)");
+        expect(style.kcalWeight).toBe(normal[i].kcalWeight);
+      }
+    }
     await expect(page.locator(".macro-source .food-entry .end")).toHaveText(indices.map(
       (i) => Math.round(food[i].g * food[i].v[0] / 100) + " ккал"));
   };
@@ -60,32 +81,33 @@ test("Источники БЖУ за порцию, клавиатура, сме�
   await expect(fat(page)).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".food-entry > span:first-child")).toHaveText(names);
   await expect(sources(page)).toHaveText(["Творог", "Орехи", "Салат с авокадо"]);
-  await checkBold([1, 2, 5]);
+  await checkHighlight([1, 2, 5]);
   await expect(amounts(page)).toHaveText([11, 17, 29, 3, 13, 14, 0].map((n) => new RegExp(n + " г$")));
   const card = page.locator(".nutrition");
   await card.screenshot({ path: info.outputPath("fats.png") });
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    await checkBold([1, 2, 5]);
+    await checkHighlight([1, 2, 5]);
     expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await card.screenshot({ path: info.outputPath("fats-" + width + ".png") });
   }
   await page.getByRole("button", { name: /^Белки / }).press("Enter");
   await expect(selected).toHaveCount(1);
   await expect(sources(page)).toHaveText(["Яйцо", "Творог", "Лосось"]);
-  await checkBold([0, 1, 4]);
+  await checkHighlight([0, 1, 4]);
   const carbs = page.getByRole("button", { name: /^Углеводы / });
   await carbs.click();
   await expect(sources(page)).toHaveText(["Орехи", "Салат с авокадо", "Яблоко"]);
-  await checkBold([2, 5, 6]);
+  await checkHighlight([2, 5, 6]);
   await carbs.click();
   await expect(amounts(page)).toHaveCount(0);
-  expect(await calorieWeights(page)).toEqual(normal);
+  expect(await rowStyles(page)).toEqual(normal);
   await fat(page).click();
   await button(page, "Предыдущий день").click();
   await expect(selected).toHaveCount(0);
   await button(page, "Сегодня").click();
   await expect(selected).toHaveCount(0);
+  expect(await rowStyles(page)).toEqual(normal);
   await fat(page).click();
   await page.reload();
   await expect(selected).toHaveCount(0);

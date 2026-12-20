@@ -493,12 +493,10 @@ progress::-webkit-progress-value {
   box-shadow: 0 0 0 0.5rem var(--tint);
   border-radius: 0.7rem;
 }
-.macro-source .macro-amount {
+.macro-source .macro-amount,
+.nutrition-list .macro-source .food-entry .end {
   font-weight: 700;
   color: var(--ink);
-}
-.macro-source .food-entry .end {
-  font-weight: 700;
 }
 @container (max-width: 35rem) {
   .macro-controls {
