@@ -497,6 +497,9 @@ progress::-webkit-progress-value {
   font-weight: 700;
   color: var(--ink);
 }
+.macro-source .food-entry .end {
+  font-weight: 700;
+}
 @container (max-width: 35rem) {
   .macro-controls {
     display: grid;

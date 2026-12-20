@@ -9,6 +9,11 @@ const amounts = (page) => page.locator(".macro-amount");
 const book = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("quiet-day-v1")));
 const fat = (page) => page.getByRole("button", { name: /^Жиры / });
 
+async function calorieWeights(page) {
+  return page.locator(".food-entry .end").evaluateAll((labels) =>
+    labels.map((label) => Number(getComputedStyle(label).fontWeight)));
+}
+
 async function seed(page, food) {
   const data = await book(page);
   data.days["2026-12-20"] = { ...data.days[data.start], food };
@@ -43,28 +48,39 @@ test("Источники БЖУ за порцию, клавиатура, сме�
   const selected = page.locator(".macros [aria-pressed=true]");
   await expect(selected).toHaveCount(0);
   await expect(amounts(page)).toHaveCount(0);
+  const normal = await calorieWeights(page);
+  const checkBold = async (indices) => {
+    expect(await calorieWeights(page)).toEqual(normal.map((w, i) => indices.includes(i) ? 700 : w));
+    await expect(page.locator(".macro-source .food-entry .end")).toHaveText(indices.map(
+      (i) => Math.round(food[i].g * food[i].v[0] / 100) + " ккал"));
+  };
   await expect(fat(page)).toHaveAccessibleName("Жиры 87 г");
   await fat(page).press("Space");
   await expect(selected).toHaveCount(1);
   await expect(fat(page)).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".food-entry > span:first-child")).toHaveText(names);
   await expect(sources(page)).toHaveText(["Творог", "Орехи", "Салат с авокадо"]);
+  await checkBold([1, 2, 5]);
   await expect(amounts(page)).toHaveText([11, 17, 29, 3, 13, 14, 0].map((n) => new RegExp(n + " г$")));
   const card = page.locator(".nutrition");
   await card.screenshot({ path: info.outputPath("fats.png") });
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
+    await checkBold([1, 2, 5]);
     expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await card.screenshot({ path: info.outputPath("fats-" + width + ".png") });
   }
   await page.getByRole("button", { name: /^Белки / }).press("Enter");
   await expect(selected).toHaveCount(1);
   await expect(sources(page)).toHaveText(["Яйцо", "Творог", "Лосось"]);
+  await checkBold([0, 1, 4]);
   const carbs = page.getByRole("button", { name: /^Углеводы / });
   await carbs.click();
   await expect(sources(page)).toHaveText(["Орехи", "Салат с авокадо", "Яблоко"]);
+  await checkBold([2, 5, 6]);
   await carbs.click();
   await expect(amounts(page)).toHaveCount(0);
+  expect(await calorieWeights(page)).toEqual(normal);
   await fat(page).click();
   await button(page, "Предыдущий день").click();
   await expect(selected).toHaveCount(0);
