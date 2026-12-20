@@ -19,6 +19,14 @@ module.exports = defineConfig({
         launchOptions: { args: ["--lang=ru-RU"] },
       },
     },
+    {
+      name: "chrome",
+      use: {
+        browserName: "chromium",
+        channel: "chrome",
+        launchOptions: { args: ["--lang=ru-RU"] },
+      },
+    },
     { name: "firefox", use: { browserName: "firefox" } },
   ],
 });

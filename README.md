@@ -22,6 +22,6 @@ npx playwright install chromium firefox
 npm test
 ```
 
-Playwright открывает собранный `Diary.html` с диска в отдельных профилях Chromium и Firefox. После изменения исходников повторите сборку перед тестами. Для проверки одного браузера используйте `npm test -- --project=firefox` или `npm test -- --project=chromium`.
+Playwright открывает собранный `Diary.html` с диска в отдельных профилях Chromium, Google Chrome и Firefox. Для полного прогона нужен установленный Google Chrome. После изменения исходников повторите сборку перед тестами. Для проверки одного браузера используйте `npm test -- --project=chrome`, `--project=chromium` или `--project=firefox`.
 
 Тесты проверяют ввод веса через запятую, прогресс, смену дат и сохранение записей после перезагрузки. Снимки стартового дня, текущего дня и узкого экрана находятся в `test-results/` до следующего запуска.
