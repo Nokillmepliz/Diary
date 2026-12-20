@@ -1,0 +1,19 @@
+import { build } from "esbuild";
+import { readFileSync, writeFileSync } from "node:fs";
+const js = (
+  await build({
+    entryPoints: ["app.tsx"],
+    bundle: true,
+    minify: true,
+    write: false,
+    define: { "process.env.NODE_ENV": '"production"' },
+  })
+).outputFiles[0].text;
+writeFileSync(
+  "Diary.html",
+  '<!doctype html><html lang="ru"><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><title>Тихий день · Дневник</title><style>' +
+    readFileSync("style.css") +
+    '</style><div id="root"></div><script>' +
+    js.replaceAll("</script", "<\\/script") +
+    "</script></html>",
+);
