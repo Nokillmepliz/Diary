@@ -118,6 +118,40 @@ const portions = (values) => values.map((n, i) => ({
   name: "Продукт " + (i + 1), g: 100, v: [500, 0, n, 0],
 }));
 
+test("Размер калорий совпадает с граммами только у главных источников БЖУ", async ({ page }) => {
+  await seed(page, [
+    { name: "Порция 1", g: 100, v: [231, 15, 2, 1] },
+    { name: "Порция 2", g: 100, v: [210, 1, 25, 2] },
+    { name: "Порция 3", g: 100, v: [160, 1, 1, 30] },
+  ]);
+  const sizes = () => rows(page).evaluateAll((entries) => entries.map((entry) => {
+    const grams = entry.querySelector(".macro-amount");
+    return {
+      base: getComputedStyle(entry).fontSize,
+      weight: getComputedStyle(entry.querySelector("small")).fontSize,
+      kcal: getComputedStyle(entry.querySelector(".end")).fontSize,
+      grams: grams && getComputedStyle(grams).fontSize,
+    };
+  }));
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const normal = await sizes();
+    for (const [index, title] of ["Белки", "Жиры", "Углеводы"].entries()) {
+      const toggle = page.getByRole("button", { name: new RegExp("^" + title + " ") });
+      await toggle.click();
+      await expect(sources(page)).toHaveText(["Порция " + (index + 1)]);
+      for (const [i, size] of (await sizes()).entries()) {
+        expect(size.weight).toBe(normal[i].weight);
+        expect(size.grams).toBe(normal[i].base);
+        if (i === index) expect(size.kcal).toBe(size.grams);
+        else expect(parseFloat(size.kcal)).toBeCloseTo(parseFloat(size.base) * 0.9, 2);
+      }
+      await toggle.click();
+      expect(await sizes()).toEqual(normal);
+    }
+  }
+});
+
 test("Порог по точным данным, равенство, неизвестный состав и нулевой итог", async ({ page }) => {
   await seed(page, [...portions([50, 5, 1, 0]), { name: "Неизвестный", g: 90, v: [] },
     { name: "Без состава", g: 100 }]);
