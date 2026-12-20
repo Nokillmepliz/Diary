@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { newFoodEntry, total, type Item } from "./food";
 import { RepeatFood } from "./RepeatFood";
+import { productHistory, productLookup } from "./productHistory";
 import {
   catalog, changeCount, configurePortion, editFood, editNutrition,
   foodParts, instrumentalKeys, matchingKeys, productKey, saveFood, upsertProduct,
@@ -148,14 +149,19 @@ function App() {
     [product, configure] = state<Product | null | undefined>(undefined),
     [editingPortion, editPortion] = state<number | null>(null),
     [items, list] = state<FoodDraft[]>([]);
-  function save(b: Book) {
-    set(b);
+  function persist(b: Book) {
     try {
       localStorage.setItem(key, JSON.stringify(b));
       fail(false);
+      return true;
     } catch {
       fail(true);
+      return false;
     }
+  }
+  function save(b: Book) {
+    set(b);
+    persist(b);
   }
   const b =
     book ||
@@ -199,7 +205,28 @@ function App() {
     });
   }
   function appendFood(portions: Item[], products = b.products) {
-    update({ food: d.food.concat(portions.map(newFoodEntry)) }, b.names, products);
+    const lookup = productLookup(products);
+    const entries = portions.map((item) => newFoodEntry({ ...item, productId: lookup.identify(item) }));
+    update({ food: d.food.concat(entries) }, b.names, products);
+  }
+  function editEntryProduct(item: Item) {
+    const history = productHistory(b.days, b.products, item);
+    if (!history) return;
+    const { product, count, correctedDays } = history;
+    return {
+      product, count,
+      save(card: Product) {
+        const changed = card.v.some((n, i) => n !== product.v[i]);
+        const next = {
+          ...b, products: upsertProduct(b.products, card),
+          days: changed ? correctedDays(card.v) : b.days,
+        };
+        // Карточку и историю записываем одним вызовом. При ошибке оставляем черновик.
+        if (!persist(next)) return false;
+        set(next);
+        return true;
+      },
+    };
   }
   function saveProduct(card: Product) {
     const products = upsertProduct(b.products, card);
@@ -428,6 +455,7 @@ function App() {
       <footer>Тихий день · v{version}</footer>
       {editingPortion !== null && (
         <PortionEditor item={d.food[editingPortion]} onClose={() => editPortion(null)}
+          onEditProduct={() => editEntryProduct(d.food[editingPortion])}
           onSave={(portion) => update({
             food: d.food.map((entry, index) => index === editingPortion ? portion : entry),
           })}

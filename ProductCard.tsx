@@ -2,7 +2,7 @@ import React, { useState as state } from "react";
 import { Check, Minus, Plus, Settings2, Sprout, X } from "lucide-react";
 import { foodSeparator, total, type Item } from "./food";
 import {
-  catalog, changeNutrient, countPortion, productKey,
+  cardId, catalog, changeNutrient, countPortion, productKey,
   type Nutrition, type Product, type Unit,
 } from "./foodEditor";
 
@@ -99,28 +99,37 @@ export function UnitFields({ name, unit, weight, onChange }: {
   );
 }
 
-export function ProductCard({ product, products, onSave, onClose }: {
+export function ProductCard({ product, products, onSave, onClose, affected, error }: {
   product: Product | null;
   products?: Product[];
+  affected?: number;
+  error?: string;
   onSave: (card: Product) => void;
   onClose: () => void;
 }) {
   const [name, rename] = state(product?.name ?? "");
   const [unit, setUnit] = state<Unit>(product?.unit ?? "grams");
   const [weight, setWeight] = state(product?.pieceWeight ?? 0);
-  const [values, setValues] = state<Nutrition>({ v: product?.v ?? [] });
+  const [values, setValues] = state<Nutrition>(() => ({
+    v: product?.v ?? [],
+    nutrition: product?.v.map((n) => String(n).replace(".", ",")),
+  }));
+  const correcting = affected !== undefined;
+  const ambiguous = affected === 0;
   const duplicate = !product && catalog(products).has(productKey(name));
   const multiple = !product && foodSeparator.test(name);
   return (
     <form onSubmit={(e) => {
       e.preventDefault();
-      if (!name.trim() || duplicate || multiple || (unit === "pieces" && !weight)) return;
+      if (!name.trim() || ambiguous || duplicate || multiple || (unit === "pieces" && !weight) ||
+        ![0, 1, 2, 3].every((i) => Number.isFinite(values.v[i]))) return;
       onSave({
+        id: product ? cardId(product) : crypto.randomUUID(),
         name: name.trim(), v: values.v, unit,
         ...(unit === "pieces" ? { pieceWeight: weight } : {}),
       });
     }}>
-      <h2>
+      <h2 id="product-heading">
         <Sprout /> {product ? "Карточка продукта" : "Новый продукт"}
         <button type="button" aria-label="Закрыть карточку" onClick={onClose}><X /></button>
       </h2>
@@ -131,16 +140,23 @@ export function ProductCard({ product, products, onSave, onClose }: {
       </label>
       {duplicate && <small role="alert">Продукт уже есть в справочнике. Выберите его в подсказках.</small>}
       {multiple && <small role="alert">Введите одно название без разделителей списка.</small>}
-      <UnitFields name={name} unit={unit} weight={weight}
-        onChange={(next, grams) => { setUnit(next); setWeight(grams); }} />
+      {!ambiguous && <UnitFields name={name} unit={unit} weight={weight}
+        onChange={(next, grams) => { setUnit(next); setWeight(grams); }} />}
       <div>
         КБЖУ на 100 г
-        <NutritionFields item={values} readOnly={!!product}
+        <NutritionFields item={values} readOnly={ambiguous || (!!product && !correcting)}
           onEdit={(field, raw) => setValues(changeNutrient(values, field, raw))} />
       </div>
-      <button className="primary submit" disabled={duplicate || multiple || !name.trim()}>
+      {ambiguous ? <small role="alert">Не удалось однозначно определить карточку. Записи останутся без изменений.</small>
+        : correcting && <small role="status">
+        Изменение КБЖУ обновит записи за все даты. Количество записей — {affected}.
+        Вес и количество в них сохранятся.
+      </small>}
+      {error && <small role="alert">{error}</small>}
+      <button className="primary submit" disabled={ambiguous || duplicate || multiple || !name.trim()}>
         <Check /> Сохранить продукт
       </button>
+      {correcting && <button type="button" onClick={onClose}>Отмена</button>}
     </form>
   );
 }
@@ -226,20 +242,39 @@ export function EditablePortion({ item, portion, onChange }: {
   );
 }
 
-export function PortionEditor({ item, onSave, onClose }: {
+type ProductEdit = { product: Product; count: number; save: (card: Product) => boolean };
+
+export function PortionEditor({ item, onSave, onClose, onEditProduct }: {
   item: Item;
+  onEditProduct: () => ProductEdit | undefined;
   onSave: (portion: Item) => void;
   onClose: () => void;
 }) {
   const dialog = React.useRef<HTMLDialogElement>(null);
   React.useEffect(() => { dialog.current?.showModal(); }, []);
-  // Запись хранит свою порцию и КБЖУ, даже если справочник с тех пор изменился.
-  const [portion, setPortion] = state(item);
+  const [edit, setEdit] = state<ProductEdit | null>();
+  const [error, setError] = state("");
+  const [draft, setPortion] = state(item);
+  // Вес остаётся черновиком, а КБЖУ берём из уже сохранённой записи.
+  const portion = { ...draft, v: item.v };
   const valid = validPortion(portion);
   const [kcal, ...macros] = total([portion]);
+  function back() {
+    setError("");
+    setEdit(undefined);
+  }
   return (
-    <dialog className="portion-editor" ref={dialog} onClose={onClose} aria-labelledby="portion-heading">
-      <form method="dialog" onSubmit={() => onSave(portion)}>
+    <dialog className="portion-editor" ref={dialog} onClose={onClose}
+      aria-labelledby={edit !== undefined ? "product-heading" : "portion-heading"}
+      onCancel={(event) => {
+        if (edit !== undefined) { event.preventDefault(); back(); }
+      }}>
+      {edit !== undefined ? <ProductCard product={edit?.product ?? item} affected={edit?.count ?? 0}
+        onClose={back} error={error}
+        onSave={(card) => {
+          if (edit?.save(card)) back();
+          else setError("Не удалось сохранить изменения. Проверьте хранилище браузера.");
+        }} /> : <form method="dialog" onSubmit={() => onSave(portion)}>
         <h2 id="portion-heading">
           <Sprout /> Изменить порцию
           <button type="button" aria-label="Закрыть без сохранения" onClick={() => dialog.current?.close()}>
@@ -259,10 +294,13 @@ export function PortionEditor({ item, onSave, onClose }: {
             <p>{portion.pieces == null ? "Укажите вес от 0,1 г." : "Укажите целое количество от 1 шт."}</p>
           )}
         </div>
+        <button type="button" onClick={() => setEdit(onEditProduct() ?? null)}>
+          <Settings2 /> Редактировать продукт
+        </button>
         <button className="primary submit" disabled={!valid}>
           <Check /> Сохранить изменения
         </button>
-      </form>
+      </form>}
     </dialog>
   );
 }

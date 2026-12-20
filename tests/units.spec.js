@@ -124,7 +124,7 @@ test("Новый штучный продукт, обязательный вес,
   await kcal(page, 72);
   const created = await book(page);
   expect(created.days[created.start].food).toHaveLength(0);
-  expect(created.products).toEqual([{ name: "Батончик", unit: "pieces", pieceWeight: 40, v: [180, 10, 5, 20] }]);
+  expect(created.products).toEqual([{ id: expect.any(String), name: "Батончик", unit: "pieces", pieceWeight: 40, v: [180, 10, 5, 20] }]);
   await page.reload();
   await open(page);
   await query(page).fill("Бат 3");
@@ -141,7 +141,7 @@ test("Новый штучный продукт, обязательный вес,
   await open(page);
   await query(page).fill("Батончик 150");
   await kcal(page, 270);
-  expect((await book(page)).products).toEqual([{ name: "Батончик", unit: "grams", v: [180, 10, 5, 20] }]);
+  expect((await book(page)).products).toEqual([{ id: created.products[0].id, name: "Батончик", unit: "grams", v: [180, 10, 5, 20] }]);
 });
 
 test("Составное название остаётся одной карточкой рядом с другими продуктами", async ({ page }) => {

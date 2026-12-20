@@ -1,12 +1,15 @@
 import { eggWeight, foodSeparator, parseItem, readAmount, servingGrams, type Item } from "./food";
 
 export type Unit = "grams" | "pieces";
-export type Product = { name: string; v: number[]; unit?: Unit; pieceWeight?: number };
+export type Product = { id?: string; name: string; v: number[]; unit?: Unit; pieceWeight?: number };
 export const foodKey = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
 export function productKey(name: string) {
   const key = foodKey(name);
   return /^(яйц[аоу]|яиц|яйцом|яйцами)$/.test(key) ? "яйцо" : key;
 }
+
+// Встроенные и старые карточки не имеют UUID. Их полное название неизменяемо.
+export const cardId = (card: Product) => card.id ?? "catalog:" + productKey(card.name);
 
 const choices =
   "Яблоко|Банан|Гречка|Картошка|Картофель|Картофель фри|Каша|Овсянка|Макароны|Спагетти|Рис|Яйцо|Майонез|Куриная грудка|Куриная ножка|Грудка|Минтай|Лосось|Рыба|Говядина|Свинина|Творог|Сметана|Сыр|Молоко|Кефир|Йогурт|Огурец|Помидор|Кабачок|Перец|Хлеб|Масло|Сахар|Кофе|Чай|Вода|Шоколад|Орехи|Суп|Борщ|Салат|Котлета";
@@ -20,7 +23,8 @@ export function catalog(custom: Product[] = []) {
 }
 
 export function upsertProduct(custom: Product[] = [], card: Product) {
-  return [...custom.filter((p) => productKey(p.name) !== productKey(card.name)), card];
+  const index = custom.findIndex((p) => cardId(p) === cardId(card));
+  return index < 0 ? [...custom, card] : custom.map((p, i) => i === index ? card : p);
 }
 
 const endings: Record<string, string[]> = {
@@ -257,14 +261,18 @@ export function saveFood(items: FoodDraft[], custom: Product[] = []) {
     const existing = products.get(key);
     if (key && ((mode === "custom" && !existing) ||
       (unit === "pieces" && !existing?.pieceWeight))) {
-      const product: Product = { name: card?.name ?? title, v };
+      const product: Product = {
+        id: existing ? cardId(existing) : crypto.randomUUID(), name: card?.name ?? title, v,
+      };
       if (unit === "pieces") Object.assign(product, { unit, pieceWeight });
       updated = upsertProduct(updated, product);
       products.set(key, product);
     }
+    const linked = products.get(key);
+    const productId = linked && cardId(linked);
     if (pieces != null)
-      return { name: card?.name ?? title, g, v, original, estimated, pieces, pieceWeight };
-    return { name: card?.name ?? name, g, v, original, estimated };
+      return { productId, name: card?.name ?? title, g, v, original, estimated, pieces, pieceWeight };
+    return { productId, name: card?.name ?? name, g, v, original, estimated };
   });
   return { food, products: updated };
 }

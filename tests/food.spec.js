@@ -101,7 +101,7 @@ test("Новая карточка сохраняется отдельно и д�
   await kcal(page, 250);
   await save(page).click();
   const data = await book(page);
-  expect(data.products).toEqual([{ name: "Картофель по-домашнему", v }]);
+  expect(data.products).toEqual([{ id: expect.any(String), name: "Картофель по-домашнему", v }]);
   expect(data.days[data.start].food.map((x) => x.g)).toEqual([215, 125]);
   await open(page);
   await potato(page);
@@ -178,7 +178,8 @@ test("Повтор одного нового продукта создаёт о�
   await kcal(page, 500);
   await save(page).click();
   const data = await book(page);
-  expect(data.products).toEqual([{ name: "Пита", v: [250, 10, 2, 48] }]);
+  expect(data.products).toEqual([{ id: expect.any(String), name: "Пита", v: [250, 10, 2, 48] }]);
+  expect(data.days[data.start].food.map((x) => x.productId)).toEqual([data.products[0].id, data.products[0].id]);
   expect(data.days[data.start].food.map((x) => x.g)).toEqual([120, 80]);
 });
 
@@ -213,7 +214,7 @@ test("Ккал по БЖУ, пересчёт порции и повторный 
   const data = await book(page);
   const name = "Котлета карден блю";
   const v = [318.3, 17, 20.3, 16.9];
-  expect(data.products).toEqual([{ name, v }]);
+  expect(data.products).toEqual([{ id: expect.any(String), name, v }]);
   expect(data.days[data.start].food[0]).toMatchObject({ name, g: 200, v });
   await open(page);
   await input(page).fill("Котлет");
@@ -344,7 +345,7 @@ test("Изменение начала названия сбрасывает КБ
   await kcal(page, 264);
   await save(page).click();
   const data = await book(page);
-  expect(data.products).toEqual([{ name: "Рисовые макароны", v: [120, 5, 0, 25] }]);
+  expect(data.products).toEqual([{ id: expect.any(String), name: "Рисовые макароны", v: [120, 5, 0, 25] }]);
   await open(page);
   await selectPasta(page);
 });

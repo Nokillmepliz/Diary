@@ -37,6 +37,170 @@ async function source(page, number) {
   await expect(dialog(page).getByRole("heading", { name: new RegExp(number + " декабря") })).toBeVisible();
 }
 
+const editCard = (page) => button(page, "Редактировать продукт").click();
+const saveCard = (page) => button(page, "Сохранить продукт").click();
+const entry = (page, index) => page.locator(".food-entry").nth(index);
+const nutrient = (page, name) => page.getByLabel(name, { exact: true });
+
+test("Правка продукта из копии меняет КБЖУ всех порций и итоги, сохраняя количества", async ({ page }, info) => {
+  await add(page, 19, "2 яйца, Яйцо 150 г, Гречка 100 г");
+  await add(page, 20, "3 яйца");
+  await repeat(page);
+  await checks(page).first().check();
+  await button(page, "Добавить 1 позицию").click();
+  const before = await book(page);
+  const id = before.days[day(19)].food[0].productId;
+  expect(id).toBeTruthy();
+  expect(before.days[day(20)].food[1].productId).toBe(id);
+  await entry(page, 1).click();
+  await button(page, "Увеличить количество").click();
+  await editCard(page);
+  await expect(page.getByRole("dialog").getByRole("status")).toContainText("Количество записей — 4");
+  const v = [200, 15, 14, 2];
+  for (const [i, field] of ["ккал", "Белки", "Жиры", "Углеводы"].entries())
+    await nutrient(page, field).fill(String(v[i]));
+  await nutrient(page, "Вес одной штуки").fill("65");
+  await page.getByRole("dialog").screenshot({ path: info.outputPath("edit-product.png") });
+  expect(await book(page)).toEqual(before);
+  await saveCard(page);
+  await expect(nutrient(page, "Количество Яйцо")).toHaveValue("3");
+  await expect(page.locator(".portion-weight")).toHaveText("3 × 50 г = 150 г");
+  await expect(page.getByRole("dialog")).toContainText("≈ 300 ккал");
+  await button(page, "Закрыть без сохранения").click();
+  await expect(page.getByText("≈ 500 ккал")).toBeVisible();
+  await expect(page.locator(".macros b")).toHaveText(["38 г", "35 г", "5 г"]);
+  await page.reload();
+  const expected = structuredClone(before);
+  expected.products = [{ id, name: "Яйцо", v, unit: "pieces", pieceWeight: 65 }];
+  for (const d of Object.values(expected.days))
+    for (const item of d.food) if (item.productId === id) item.v = v;
+  expect(await book(page)).toEqual(expected);
+  await destination(page).fill(day(19));
+  await expect(page.getByText("≈ 610 ккал")).toBeVisible();
+  await entry(page, 0).click();
+  await editCard(page);
+  await button(page, "В граммах").click();
+  await saveCard(page);
+  await page.keyboard.press("Escape");
+  expect((await book(page)).days).toEqual(expected.days);
+  await button(page, "Добавить").click();
+  await page.getByRole("combobox").fill("Яйцо 100 г");
+  await expect(page.locator("form b")).toHaveText("≈ 200 ккал");
+});
+
+test("Правка продукта из старой записи отличает виды салата и сохраняет черновик веса", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const before = await book(page);
+  const name = "Салат с сыром";
+  const v = [100, 4, 8, 3];
+  before.products = [{ name, v }, { name: "Салат с сыром и курицей", v }];
+  before.days[day(20)] = { ...before.days[day(15)], food: [
+    { name, g: 100, v, original: "Салат с сыром, Салат", id: "row" },
+    { name: "200 г САЛАТ   с сыром", g: 200, v },
+    { name: "Салат с сыром и курицей", g: 150, v },
+    { name: "Салат", g: 180, v },
+    { name: "Салат с сыром 2", g: 100, v },
+    { name, g: 100, v, productId: "another" },
+    { name: "Салат с сыром, Салат", g: 100, v },
+    { name: "Творог 5%", g: 900, v },
+  ] };
+  await page.evaluate((b) => localStorage.setItem("quiet-day-v1", JSON.stringify(b)), before);
+  await page.reload();
+  await entry(page, 0).click();
+  const weight = nutrient(page, "Вес порции " + name);
+  await weight.fill("125");
+  await editCard(page);
+  await expect(page.getByRole("dialog").getByRole("status")).toContainText("Количество записей — 2");
+  await nutrient(page, "ккал").fill("220");
+  await button(page, "Отмена").click();
+  await expect(weight).toHaveValue("125");
+  expect(await book(page)).toEqual(before);
+  await editCard(page);
+  await expect(nutrient(page, "ккал")).toHaveValue("100");
+  await nutrient(page, "ккал").fill("160");
+  await saveCard(page);
+  await expect(weight).toHaveValue("125");
+  await expect(page.getByRole("dialog")).toContainText("≈ 200 ккал");
+  const after = await book(page);
+  const corrected = [160, 4, 8, 3];
+  const expected = structuredClone(before.days);
+  expected[day(20)].food[0].v = expected[day(20)].food[1].v = corrected;
+  expect(after.days).toEqual(expected);
+  expect(after.products[1]).toEqual(before.products[1]);
+  await button(page, "Сохранить изменения").click();
+  await page.reload();
+  await expect(entry(page, 0)).toContainText("200 ккал");
+  await expect(entry(page, 1)).toContainText("320 ккал");
+  await expect(entry(page, 7)).toContainText("900 г");
+});
+
+test("Правка продукта различает карточки с одинаковым названием и пропускает неоднозначную историю", async ({ page }) => {
+  const data = await book(page);
+  const name = "Салат летний";
+  const v = [130, 5, 6, 14];
+  data.products = [{ id: "A", name, v }, { id: "B", name, v }];
+  const row = { name, g: 100, v };
+  data.days[day(20)] = { ...data.days[day(15)], food: [
+    { ...row, productId: "A" }, { ...row, productId: "B" }, row,
+    { ...row, productId: "A", name: "Старое название" },
+  ] };
+  await page.evaluate((b) => localStorage.setItem("quiet-day-v1", JSON.stringify(b)), data);
+  await page.reload();
+  await entry(page, 0).click();
+  await editCard(page);
+  await nutrient(page, "ккал").fill("145");
+  await saveCard(page);
+  const updated = await book(page);
+  expect(updated.products.map((p) => p.v[0])).toEqual([145, 130]);
+  expect(updated.days[day(20)].food.map((p) => p.v[0])).toEqual([145, 130, 130, 145]);
+  await button(page, "Закрыть без сохранения").click();
+  await entry(page, 2).click();
+  await editCard(page);
+  await expect(page.getByRole("alert")).toContainText("Не удалось однозначно определить карточку");
+  await expect(button(page, "Сохранить продукт")).toBeDisabled();
+  expect(await book(page)).toEqual(updated);
+});
+
+test("Правка продукта восстанавливает отсутствующую карточку по полному названию", async ({ page }) => {
+  const data = await book(page);
+  const name = "Салат по рецепту бабушки";
+  const row = { name, g: 120, v: [130, 5, 6, 14] };
+  data.days[day(20)] = { ...data.days[day(15)], food: [row, { ...row, name: name + " с луком" }] };
+  await page.evaluate((b) => localStorage.setItem("quiet-day-v1", JSON.stringify(b)), data);
+  await page.reload();
+  await entry(page, 0).click();
+  await editCard(page);
+  await nutrient(page, "ккал").fill("");
+  await nutrient(page, "Белки").fill("6");
+  await saveCard(page);
+  const updated = await book(page);
+  expect(updated.products).toMatchObject([{ name, v: [134, 6, 6, 14] }]);
+  expect(updated.days[day(20)].food.map((p) => p.v[0])).toEqual([134, 130]);
+});
+
+test("Правка продукта не оставляет частичных изменений при ошибке хранилища", async ({ page }) => {
+  await add(page, 19, "Творог 5%");
+  await add(page, 20, "Творог 5% 100 г");
+  const before = await book(page);
+  await entry(page, 0).click();
+  await editCard(page);
+  await nutrient(page, "ккал").fill("140");
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function () {
+      Storage.prototype.setItem = write;
+      throw new DOMException("Недостаточно места", "QuotaExceededError");
+    };
+  });
+  await saveCard(page);
+  await expect(page.getByRole("alert")).toContainText("Не удалось сохранить");
+  expect(await book(page)).toEqual(before);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toContainText("≈ 121 ккал");
+  await editCard(page);
+  await expect(nutrient(page, "ккал")).toHaveValue("121");
+});
+
 test("19-е и 17-е в одной подборке, возврат к источнику и двойной клик", async ({ page }, info) => {
   await add(page, 17, "Котлета 100 г");
   await add(page, 19, "Гречка 150, Яйцо 2");

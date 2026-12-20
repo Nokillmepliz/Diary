@@ -39,6 +39,7 @@ const foods: [string, number, number, number, number, number, number?][] = [
 ];
 export type Item = {
   id?: string;
+  productId?: string;
   original?: string;
   estimated?: boolean;
   name: string;
