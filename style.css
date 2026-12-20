@@ -288,6 +288,13 @@ h2 svg {
   flex: 1;
   min-width: 0;
 }
+.previous-reps {
+  display: block;
+  margin-top: 0.3rem;
+  font-size: 1.3rem;
+  line-height: 1.35;
+  text-wrap: balance;
+}
 .exercise input[type="number"] {
   flex: 0 0 var(--reps-width);
   margin-left: 0;
@@ -843,6 +850,24 @@ form h2 {
   }
   .hero .row {
     font-size: 13px;
+  }
+}
+@media (max-width: 349px) {
+  .activity:has(.previous-reps) {
+    --reps-width: 60px;
+    --exercise-gap: 2px;
+  }
+  .exercises:has(.previous-reps) .grip {
+    margin-left: -6px;
+  }
+  .exercises:has(.previous-reps) .exercise > span {
+    font-size: 1.4rem;
+  }
+}
+@media (min-width: 851px) and (max-width: 940px) {
+  .activity:has(.previous-reps) {
+    --reps-width: 8.4rem;
+    --exercise-gap: 0.6rem;
   }
 }
 #food-list {

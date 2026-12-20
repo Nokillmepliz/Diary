@@ -5,6 +5,7 @@ type Props = {
   names: string[];
   reps: Record<string, string>;
   completed?: string[];
+  previous: ReadonlyMap<string, string>;
   onToggle: (name: string) => void;
   onNames: (names: string[]) => void;
   onReps: (name: string, value: string) => void;
@@ -18,7 +19,7 @@ type Drag = {
   rows: DOMRect[];
 };
 
-export function ExerciseList({ names, reps, completed = [], onToggle, onNames, onReps }: Props) {
+export function ExerciseList({ names, reps, completed = [], previous, onToggle, onNames, onReps }: Props) {
   const list = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const [preview, setPreview] = useState<{
@@ -154,7 +155,14 @@ export function ExerciseList({ names, reps, completed = [], onToggle, onNames, o
                 <GripVertical />
               </button>
             )}
-            <span>{name}</span>
+            <span>
+              <span className="exercise-name">{name}</span>
+              {previous.has(name) && (
+                <small className="previous-reps" id={"previous-" + name}>
+                  В прошлый раз: {previous.get(name)}
+                </small>
+              )}
+            </span>
             <button
               type="button"
               className="completion"
@@ -166,7 +174,7 @@ export function ExerciseList({ names, reps, completed = [], onToggle, onNames, o
             </button>
             <input
               aria-label={name}
-              aria-describedby="reps-heading"
+              aria-describedby={previous.has(name) ? "reps-heading previous-" + name : "reps-heading"}
               type="number"
               min="0"
               placeholder="—"

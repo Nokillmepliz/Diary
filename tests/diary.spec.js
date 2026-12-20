@@ -145,7 +145,7 @@ test("Еда, шаги, упражнения и заметки сохраняю�
 
 test("Перетаскивание меняет порядок, сохраняя повторы и историю", async ({ page }, info) => {
   const grip = (name) => page.getByRole("button", { name: "Переместить " + name });
-  const order = page.locator(".exercise > span");
+  const order = page.locator(".exercise-name");
   const first = "Приседания";
   const second = "Отжимания";
   const third = "Выпады";
@@ -187,7 +187,7 @@ test("Упражнения на узком экране, отмена и упр�
   await addExercise(page, first, "15");
   await addExercise(page, second, "8");
   const grip = page.getByRole("button", { name: "Переместить " + first });
-  const order = page.locator(".exercise > span");
+  const order = page.locator(".exercise-name");
   await grip.hover();
   await page.mouse.down();
   await page.getByRole("button", { name: "Переместить " + second }).hover();
@@ -209,6 +209,117 @@ test("Упражнения на узком экране, отмена и упр�
 const done = (page, name) => page.getByRole("button", { name: "Выполнено — " + name, exact: true });
 const repeats = (page, name) => page.getByRole("spinbutton", { name, exact: true });
 const readBook = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("quiet-day-v1")));
+
+const historyHint = (page, name) => page.locator(".exercise")
+  .filter({ has: repeats(page, name) }).locator(".previous-reps");
+
+test("Последнее выполнение по названию и дате, правка истории и неизменный план", async ({ page }, info) => {
+  const squat = "Приседания";
+  const push = "Отжимания";
+  const other = "Выпады";
+  const open = (day) => page.locator('input[type="date"]').fill("2026-12-" + day);
+  const hint = (name) => historyHint(page, name);
+  await page.clock.setFixedTime(new Date("2026-12-20T09:00:00+03:00"));
+  await page.reload();
+  await page.getByRole("button", { name: "Настройки" }).click();
+  await page.getByLabel("Дата начала ведения дневника").fill("2026-12-16");
+  await page.getByRole("button", { name: "Сохранить" }).click();
+  await addExercise(page, squat, "10");
+  await addExercise(page, push, "8");
+  await addExercise(page, other, "7");
+  await expect(page.locator(".previous-reps")).toHaveCount(0);
+
+  // Заполняем дни в обратном порядке, отдельно отмечая каждое упражнение.
+  await open(19);
+  await repeats(page, squat).fill("15");
+  await repeats(page, push).fill("9");
+  await done(page, push).click();
+  await repeats(page, other).fill("18");
+  await done(page, other).click();
+  await open(17);
+  await repeats(page, squat).fill("11");
+  await done(page, squat).click();
+  await repeats(page, push).fill("6");
+  await done(page, push).click();
+  await expect(page.locator(".previous-reps")).toHaveCount(0);
+  await open(16);
+  await repeats(page, squat).fill("5");
+  await done(page, squat).click();
+  await open(20);
+  const before = await readBook(page);
+  await page.reload();
+  await expect(hint(squat)).toHaveText("В прошлый раз: 11");
+  await expect(hint(push)).toHaveText("В прошлый раз: 9");
+  await expect(hint(other)).toHaveCount(0);
+  await expect(repeats(page, squat)).toHaveValue("10");
+  await expect(repeats(page, push)).toHaveValue("8");
+  await expect(done(page, squat)).toHaveAttribute("aria-pressed", "false");
+  await expect(repeats(page, squat)).toHaveAccessibleDescription("Повторы В прошлый раз: 11");
+  expect(await readBook(page)).toEqual(before);
+  await page.locator(".activity").screenshot({ path: info.outputPath("previous-reps.png") });
+  await page.getByRole("button", { name: "Переместить " + push }).press("ArrowUp");
+  await expect(page.locator(".exercise-name")).toHaveText([push, squat, other]);
+  await expect(hint(squat)).toHaveText("В прошлый раз: 11");
+  await expect(hint(push)).toHaveText("В прошлый раз: 9");
+  await done(page, squat).click();
+  await expect(hint(squat)).toHaveText("В прошлый раз: 11");
+  await open(19);
+  await expect(hint(squat)).toHaveText("В прошлый раз: 11");
+  await expect(hint(push)).toHaveText("В прошлый раз: 6");
+  await open(17);
+  await expect(hint(squat)).toHaveText("В прошлый раз: 5");
+  await expect(hint(push)).toHaveCount(0);
+  await repeats(page, squat).fill("13");
+  await open(20);
+  await expect(hint(squat)).toHaveText("В прошлый раз: 13");
+  await open(17);
+  await done(page, squat).click();
+  await open(20);
+  await expect(hint(squat)).toHaveText("В прошлый раз: 5");
+  await expect(hint(push)).toHaveText("В прошлый раз: 9");
+  await expect(repeats(page, squat)).toHaveValue("10");
+  await expect(done(page, squat)).toHaveAttribute("aria-pressed", "true");
+  await open(16);
+  await done(page, squat).click();
+  await open(20);
+  await expect(hint(squat)).toHaveCount(0);
+});
+
+test("Старые записи без отметок, пустые повторы, ноль и узкая карточка", async ({ page }, info) => {
+  const data = await readBook(page);
+  const squat = "Приседания";
+  const push = "Отжимания";
+  const other = "Приседания с паузой";
+  data.names = [squat, push, other];
+  data.start = "2026-12-15";
+  const base = { ...data.days["2026-12-18"], names: data.names, reps: { [squat]: "10", [push]: "8" } };
+  data.days = {
+    "2026-12-15": { ...base, completed: data.names, reps: { [squat]: "11", [push]: "0", [other]: "25" } },
+    "2026-12-16": { ...base, completed: [squat, push], reps: { [squat]: "" } },
+    "2026-12-17": { ...base, reps: { [squat]: "90", [push]: "40" } },
+    "2026-12-18": base,
+  };
+  await page.evaluate((b) => localStorage.setItem("quiet-day-v1", JSON.stringify(b)), data);
+  await page.reload();
+  await expect(historyHint(page, squat)).toHaveText("В прошлый раз: 11");
+  await expect(historyHint(page, push)).toHaveText("В прошлый раз: 0");
+  await expect(historyHint(page, other)).toHaveCount(0);
+  const card = page.locator(".activity");
+  for (const width of [851, 390, 360, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await card.screenshot({ path: info.outputPath("previous-reps-" + width + ".png") });
+    expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    for (const name of [squat, push]) {
+      const titleField = card.getByText(name, { exact: true });
+      expect(await titleField.evaluate((el) => el.getClientRects().length)).toBe(1);
+      const title = await titleField.boundingBox();
+      const hint = await historyHint(page, name).boundingBox();
+      const toggle = await done(page, name).boundingBox();
+      expect(hint.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
+      expect(hint.x + hint.width).toBeLessThanOrEqual(toggle.x);
+    }
+  }
+});
 
 test("Выполнение независимо от числа повторов, мышь и клавиатура", async ({ page }, info) => {
   const name = "Приседания";
@@ -251,7 +362,7 @@ test("Переносятся только план и порядок, отмет
   const first = "Приседания";
   const second = "Выпады";
   const grip = (name) => page.getByRole("button", { name: "Переместить " + name });
-  const order = page.locator(".exercise > span");
+  const order = page.locator(".exercise-name");
   await addExercise(page, first, "10");
   await addExercise(page, second, "8");
   await done(page, first).click();

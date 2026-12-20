@@ -59,6 +59,23 @@ function repsFor(names: string[], reps: Day["reps"]) {
   );
 }
 
+function previousReps(days: Book["days"], date: string, names: string[]) {
+  const result = new Map<string, string>();
+  for (const name of ["Приседания", "Отжимания"]) {
+    if (!names.includes(name)) continue;
+    // Дни можно заполнить задним числом, поэтому порядок ключей не задаёт хронологию.
+    let latest = "";
+    for (const day in days) {
+      if (day >= date || day <= latest || !days[day].completed?.includes(name)) continue;
+      const count = String(days[day].reps?.[name] ?? "").trim();
+      if (!count || !Number.isInteger(+count) || +count < 0) continue;
+      latest = day;
+      result.set(name, count);
+    }
+  }
+  return result;
+}
+
 function StartDateField({ start, earliest }: { start: string; earliest: string }) {
   const [value, setValue] = state(start);
   const max = today();
@@ -368,6 +385,7 @@ function App() {
             names={d.names}
             reps={d.reps}
             completed={d.completed}
+            previous={previousReps(b.days, date, d.names)}
             onToggle={toggleExercise}
             onNames={updateExercises}
             onReps={(name, value) =>
