@@ -1,0 +1,233 @@
+import { useEffect, useRef, useState } from "react";
+import type { Book } from "./backup";
+import { activeAccountKey, Drive, DriveError, journalKey, readActive, sameAccount, type Account } from "./googleDrive";
+import { change, emptyJournal, materialize, receive, resolveConflict, type Journal } from "./syncModel";
+
+export function loadJournal(account: Account): Journal {
+  const raw = localStorage.getItem(journalKey(account));
+  if (!raw) return emptyJournal();
+  const j = JSON.parse(raw) as Journal;
+  if (!j || !Array.isArray(j.ops) || !Array.isArray(j.pending) || !Array.isArray(j.files))
+    throw new Error("Повреждён локальный журнал синхронизации.");
+  return j;
+}
+
+function active() {
+  try { return readActive(localStorage); }
+  catch { return null; }
+}
+
+let deviceId: string | undefined;
+function device() {
+  if (!deviceId) {
+    const k = "quiet-day-device";
+    deviceId = localStorage.getItem(k) || crypto.randomUUID();
+    localStorage.setItem(k,deviceId);
+  }
+  return deviceId;
+}
+
+export type Connection = { drive: Drive; cloud: Journal; diskRaw: string | null; localAccount: Account | null };
+
+export function useDiarySync(onBook: (book: Book | null) => void, auto = false) {
+  const [account,setAccount] = useState(active);
+  const a = useRef(account);
+  const auth = useRef<Drive | undefined>(undefined);
+  const run = useRef(false);
+  const [revision,tick] = useState(0);
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState("");
+  const [online,setOnline] = useState(navigator.onLine);
+  const observed = useRef<string | null>(null);
+  const initialized = useRef(false);
+  const changedAt = useRef(0);
+
+  function transact(who: Account, modify: (j: Journal) => Journal) {
+    if (!sameAccount(a.current,who) || !sameAccount(active(),who)) throw new Error("Аккаунт изменился. Откройте настройки снова.");
+    const k = journalKey(who), old = localStorage.getItem(k);
+    if (observed.current !== old) throw new Error("Записи изменились в другой вкладке. Повторите после обновления.");
+    const j = loadJournal(who), next = modify(j);
+    if (next === j) return j;
+    const raw = JSON.stringify(next);
+    localStorage.setItem(k,raw);
+    observed.current = raw;
+    tick(v=>v+1);
+    return next;
+  }
+
+  let journal: Journal | null = null;
+  let storageError = "";
+  try {
+    if (account) {
+      journal = loadJournal(account);
+      if (!initialized.current) observed.current = localStorage.getItem(journalKey(account));
+    }
+  } catch {
+    storageError = "Локальный журнал не читается. Не очищайте данные браузера.";
+  }
+  initialized.current = true;
+
+  function save(book: Book) {
+    const who = a.current;
+    if (!who) throw new Error("Нет подключённого аккаунта.");
+    const next = transact(who,j=>change(j,book,device()));
+    changedAt.current = Date.now();
+    return next.book ?? book;
+  }
+
+  async function prepare(drive: Drive): Promise<Connection> {
+    const who = drive.account;
+    const k = journalKey(who);
+    const localAccount = a.current;
+    const diskRaw = localStorage.getItem(k);
+    const cached = loadJournal(who);
+    const cloud = receive(cached,await drive.list(cached.files));
+    return { drive, cloud, diskRaw, localAccount };
+  }
+
+  function activate(connection: Connection, local: Book | null) {
+    const { drive, cloud, diskRaw, localAccount } = connection;
+    const who = drive.account, k = journalKey(who);
+    if (run.current || !sameAccount(a.current,localAccount) || !sameAccount(active(),localAccount) ||
+        localStorage.getItem(k) !== diskRaw)
+      throw new Error("Дневник изменился. Подключите аккаунт снова.");
+    if (!drive.valid) throw new DriveError(401);
+    if (local && localAccount) throw new Error("Нельзя импортировать записи другого аккаунта.");
+    const next = local ? change(cloud,local,device(),true) : cloud;
+    const raw = JSON.stringify(next);
+    localStorage.setItem(k,raw);
+    localStorage.setItem(activeAccountKey,JSON.stringify(who));
+    observed.current = raw;
+    a.current = who;
+    auth.current = drive;
+    setAccount(who);
+    setError("");
+    onBook(next.book);
+    tick(v=>v+1);
+  }
+
+  function detach(localBook: Book | null) {
+    if (run.current) throw new Error("Дождитесь окончания синхронизации.");
+    if (!sameAccount(active(),a.current)) throw new Error("Аккаунт изменился в другой вкладке.");
+    localStorage.removeItem(activeAccountKey);
+    observed.current = null;
+    a.current = null;
+    auth.current = undefined;
+    setAccount(null);
+    setError("");
+    onBook(localBook);
+    tick(v=>v+1);
+  }
+
+  function resolve(key: string,id: string) {
+    if (!a.current) throw new Error("Нет подключённого аккаунта.");
+    const next = transact(a.current,j=>resolveConflict(j,key,id,device()));
+    changedAt.current = Date.now();
+    onBook(next.book);
+  }
+
+  async function sync() {
+    const who = a.current, drive = auth.current;
+    if (!who || !drive || !sameAccount(drive.account,who) || run.current) return;
+    if (!drive.valid) { setError("Подключить Google снова."); return; }
+    if (!navigator.onLine) { setError("Нет сети. Изменения сохранены на устройстве."); return; }
+    run.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const known = loadJournal(who).files;
+      const incoming = await drive.list(known);
+      let j = transact(who,current=>receive(current,incoming));
+      if (incoming.length) onBook(j.book);
+      // Зарезервированный ID и содержимое сохраняются до отправки и переживают закрытие страницы.
+      if (j.upload && !j.upload.batch.ops.some(o=>j.pending.includes(o.id)))
+        j = transact(who,current=>({ ...current, upload:undefined }));
+      if (!j.upload && j.pending.length) {
+        const driveId = await drive.reserve();
+        j = transact(who,current=>{
+          const pending = new Set(current.pending);
+          if (!pending.size) return current;
+          return { ...current, upload:{driveId,batch:{format:1,id:crypto.randomUUID(),
+            ops:current.ops.filter(o=>pending.has(o.id))}} };
+        });
+      }
+      if (j.upload) {
+        const upload = j.upload;
+        await drive.put(upload.driveId,upload.batch);
+        const ids = new Set(upload.batch.ops.map(o=>o.id));
+        transact(who,current=>({ ...current, upload:undefined,
+          pending:current.pending.filter(id=>!ids.has(id)),
+          files:[...new Set([...current.files,upload.driveId])], syncedAt:Date.now() }));
+      } else {
+        transact(who,current=>({ ...current,syncedAt:Date.now() }));
+      }
+    } catch (e) {
+      if (sameAccount(a.current,who)) {
+        if (e instanceof DriveError && e.status === 401) auth.current = undefined;
+        setError(e instanceof Error && !["TimeoutError","TypeError"].includes(e.name)
+          ? e.message : "Нет связи с Диском. Записи остались на устройстве.");
+      }
+    } finally { run.current = false; setBusy(false); tick(v=>v+1); }
+  }
+
+  useEffect(()=>{
+    function storage(e: StorageEvent) {
+      if (e.key === activeAccountKey && !sameAccount(active(),a.current)) {
+        // Не показываем прежний аккаунт в зависшей вкладке после смены.
+        location.reload();
+        return;
+      }
+      const who = a.current;
+      if (who && e.key === journalKey(who)) {
+        try {
+          const latest = loadJournal(who);
+          observed.current = localStorage.getItem(journalKey(who));
+          onBook(latest.book);
+          tick(v=>v+1);
+        } catch { setError("Не удалось прочитать изменения другой вкладки."); }
+      }
+    }
+    const online = () => { setOnline(true); if (auto) void sync(); };
+    const offline = () => setOnline(false);
+    const focus = () => { if (auto && document.visibilityState === "visible") void sync(); };
+    window.addEventListener("storage",storage);
+    window.addEventListener("online",online);
+    window.addEventListener("offline",offline);
+    window.addEventListener("focus",focus);
+    document.addEventListener("visibilitychange",focus);
+    return ()=> {
+      window.removeEventListener("storage",storage);
+      window.removeEventListener("online",online);
+      window.removeEventListener("offline",offline);
+      window.removeEventListener("focus",focus);
+      document.removeEventListener("visibilitychange",focus);
+    };
+  },[auto]);
+
+  // Автоотправка только с живым токеном и без агрессивного цикла повторов.
+  useEffect(()=>{
+    if (!auto || !account || !auth.current?.valid || !online || busy || error) return;
+    if (!journal?.pending.length && journal?.syncedAt) return;
+    const timer=setTimeout(()=>void sync(), Math.max(100, 800 - (Date.now()-changedAt.current)));
+    return ()=>clearTimeout(timer);
+  },[auto,account,revision,online,busy,error]);
+  useEffect(()=>{
+    if (!account || !auth.current?.valid) return;
+    const timer=window.setInterval(()=>{ if (!auth.current?.valid) tick(v=>v+1); },30_000);
+    return ()=>window.clearInterval(timer);
+  },[account]);
+
+  let conflicts: ReturnType<typeof materialize>["conflicts"] = [];
+  try { if (journal) conflicts=materialize(journal.ops).conflicts; }
+  catch { storageError="Локальный журнал не читается. Не очищайте данные браузера."; }
+  const authorized = !!auth.current?.valid;
+  const status = busy ? "Отправляется…" :
+    !online ? "Сохранено на устройстве · нет сети" :
+    !authorized ? "Подключить Google снова" :
+    journal?.pending.length ? "Сохранено на устройстве · ждёт отправки" :
+    error ? "Сохранено на устройстве · Диск недоступен" :
+    journal?.syncedAt ? "Синхронизировано" : "Готово к синхронизации";
+  return { account, authorized, busy, error:storageError || error, status, conflicts,
+    pending:journal?.pending.length ?? 0, save, sync, prepare, activate, resolve, detach };
+}
+export type DiarySync = ReturnType<typeof useDiarySync>;

@@ -16,6 +16,7 @@ import {
   Check,
   Activity,
   History,
+  Cloud,
 } from "lucide-react";
 import { newFoodEntry, total, type Item } from "./food";
 import { RepeatFood } from "./RepeatFood";
@@ -30,6 +31,10 @@ import { NutritionList } from "./NutritionList";
 import { normalizeWeight, WeightInput } from "./WeightInput";
 import { ExerciseList } from "./ExerciseList";
 import { DiaryBackup } from "./DiaryBackup";
+import { DiarySync } from "./DiarySync";
+import { journalKey, readActive } from "./googleDrive";
+import { loadJournal, useDiarySync } from "./useDiarySync";
+const automaticDrive = false;
 import { backupKey, diaryKey as key, formatBackup, type Book, type Day } from "./backup";
 const today = () =>
   new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
@@ -121,6 +126,8 @@ function App() {
   const savedRaw = useRef<string | null | undefined>(undefined);
   const [book, set] = state<Book | null>(() => {
       try {
+        const account = readActive(localStorage);
+        if (account) return withLegacyPlan(loadJournal(account).book);
         savedRaw.current = localStorage.getItem(key);
         return withLegacyPlan(JSON.parse(savedRaw.current!));
       } catch {
@@ -133,30 +140,54 @@ function App() {
     [product, configure] = state<Product | null | undefined>(undefined),
     [editingPortion, editPortion] = state<number | null>(null),
     [items, list] = state<FoodDraft[]>([]);
+  const sync = useDiarySync((next) => {
+    set(withLegacyPlan(next));
+    fail(false);
+  }, automaticDrive);
+  function localBook() {
+    savedRaw.current = localStorage.getItem(key);
+    return withLegacyPlan(JSON.parse(savedRaw.current!));
+  }
+  const recoveryKey = sync.account ? journalKey(sync.account) + ":backup" : backupKey;
   function persist(b: Book) {
     try {
+      if (sync.account) {
+        const updated = sync.save(b);
+        fail(false);
+        return updated;
+      }
       const raw = JSON.stringify(b);
       localStorage.setItem(key, raw);
       savedRaw.current = raw;
       fail(false);
-      return true;
+      return b;
     } catch {
       fail(true);
       return false;
     }
   }
   function save(b: Book) {
-    set(b);
-    persist(b);
+    const saved = persist(b);
+    if (saved) set(saved);
+    else if (!sync.account) set(b);
   }
   function restore(next: Book) {
     try {
+      if (sync.account) {
+        if (book) localStorage.setItem(recoveryKey, formatBackup(book));
+        const updated = sync.save(next);
+        set(withLegacyPlan(updated));
+        fail(false);
+        go(today());
+        show("");
+        return;
+      }
       const current = localStorage.getItem(key);
       if (current !== savedRaw.current)
         return "Дневник изменился в другой вкладке. Обновите страницу и повторите импорт.";
       const raw = JSON.stringify(next);
       if (book || current !== null) {
-        localStorage.setItem(backupKey, book ? formatBackup(book) : current!);
+        localStorage.setItem(recoveryKey, book ? formatBackup(book) : current!);
       }
       localStorage.setItem(key, raw);
       savedRaw.current = raw;
@@ -169,7 +200,7 @@ function App() {
     show("");
   }
   function recoveryCopy() {
-    try { return localStorage.getItem(backupKey); }
+    try { return localStorage.getItem(recoveryKey); }
     catch { return null; }
   }
   const b =
@@ -220,8 +251,9 @@ function App() {
   }
   function saveWithCopy(food: Item[]) {
     const next = { ...b, days: { ...b.days, [date]: { ...d, food } } };
-    if (!persist(next)) return false;
-    set(next);
+    const saved = persist(next);
+    if (!saved) return false;
+    set(saved);
     return true;
   }
   function editProduct(item: Item | Product) {
@@ -236,8 +268,9 @@ function App() {
           days: correctedDays(card),
         };
         // Карточку и историю записываем одним вызовом. При ошибке оставляем черновик.
-        if (!persist(next)) return false;
-        set(next);
+        const saved = persist(next);
+        if (!saved) return false;
+        set(saved);
         return true;
       },
     };
@@ -266,6 +299,9 @@ function App() {
               ? "✓ Сохранено на устройстве"
               : ""}
         </small>
+        {sync.account && <button aria-label="Статус синхронизации" title={sync.status} onClick={() => show("sync")}>
+          <Cloud />{sync.conflicts.length ? <span>{sync.conflicts.length}</span> : null}
+        </button>}
         <button aria-label="Настройки" onClick={() => show("settings")}>
           <Settings2 />
         </button>
@@ -451,8 +487,10 @@ function App() {
           })}
         />
       )}
-      {modal === "backup" ? (
-        <DiaryBackup current={book} hasSavedData={!!book || savedRaw.current != null}
+      {modal === "sync" ? (
+        <DiarySync sync={sync} book={book} local={localBook} auto={automaticDrive} close={() => show(book ? "settings" : "")} />
+      ) : modal === "backup" ? (
+        <DiaryBackup current={book} hasSavedData={!!book || (!sync.account && savedRaw.current != null)}
           recovery={recoveryCopy()} close={() => show(book ? "settings" : "")} apply={restore} />
       ) : modal === "repeat" ? (
         <RepeatFood destination={date} days={b.days} onConfirm={appendFood} onClose={() => show("")} />
@@ -544,7 +582,10 @@ function App() {
                   Записи хранятся только в этом браузере. Цели можно изменить в
                   настройках.
                 </p>
-                <button type="button" onClick={() => show("backup")}>Резервная копия</button>
+                <div className="backup-actions">
+                  <button type="button" onClick={() => show("backup")}>Резервная копия</button>
+                  <button type="button" onClick={() => show("sync")}>Синхронизация</button>
+                </div>
               </>
             ) : modal === "food" ? (
               <>

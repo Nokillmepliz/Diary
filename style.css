@@ -1132,3 +1132,6 @@ form h2 {
 .backup-preview :is(h3, p) { margin: 0; }
 .backup-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .backup-form [role="alert"] { color: #8d2929; }
+.sync-conflict { min-width: 0; border: 1px solid #d5e0d8; border-radius: .65rem; }
+.sync-option { display: flex; flex-wrap: wrap; gap: .4rem; margin-block: .5rem; align-items: center; justify-content: space-between; }
+.sync-option small { display: block; opacity: .8; }

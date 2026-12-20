@@ -1,0 +1,223 @@
+const { test, expect } = require("@playwright/test");
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const id = "quiet-day-mock-client.apps.googleusercontent.com";
+const day = "2026-12-20";
+const book = () => ({
+  start:day, initial:"130", target:"100", goal:"7000",kcal:"2000",names:[],plannedReps:{},
+  days:{ [day]: { note:"", weight:"130", steps:"",names:[],reps:{},
+    food:[{id:"banana",name:"Банан",g:120,v:[89,1,0.3,23],meal:"breakfast"}] } }
+});
+let server, url;
+
+test.beforeAll(async () => {
+  server=http.createServer((req,res)=>{
+    const file = new URL(req.url,"http://localhost").pathname.split("/").at(-1) || "Diary.html";
+    if (!["Diary.html","sw.js","index.html"].includes(file)) { res.writeHead(404).end(); return; }
+    const p=path.resolve(__dirname,"..",file);
+    if (!fs.existsSync(p)) {res.writeHead(404).end();return;}
+    res.setHeader("Content-Type",file.endsWith(".js")?"text/javascript":"text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    res.end(fs.readFileSync(p));
+  });
+  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+  url="http://127.0.0.1:"+server.address().port+"/Diary.html";
+});
+test.afterAll(async()=>{ await new Promise(resolve=>{ server.close(resolve); server.closeAllConnections(); }); });
+
+function fake() {
+  const buckets=new Map();
+  let n=0, drop=false, hide=0, expire=false;
+  const sent=[];
+  return {
+    sent, lostReply() { drop=true; }, hideNextList() { hide++; }, expire(){ expire=true; },
+    async route(context, identity) {
+      await context.route("https://accounts.google.com/gsi/client",route=>route.fulfill({
+        contentType:"application/javascript",body:`window.google={accounts:{oauth2:{initTokenClient(c){return {
+          requestAccessToken(){c.callback({access_token:window.testDriveIdentity,expires_in:3600,scope:c.scope})}
+        }}}}}`
+      }));
+      await context.addInitScript(identity=>{window.testDriveIdentity=identity;},identity);
+      await context.route("https://www.googleapis.com/**", async route=>{
+        const req=route.request(), u=new URL(req.url()), method=req.method();
+        const headers={"access-control-allow-origin":"*","access-control-allow-headers":"authorization,content-type",
+          "access-control-allow-methods":"GET,POST,OPTIONS","content-type":"application/json"};
+        const send=(status,body)=>route.fulfill({status,headers,body:JSON.stringify(body)});
+        if(method==="OPTIONS")return route.fulfill({status:204,headers});
+        const who=req.headers().authorization?.replace("Bearer ","");
+        if(!who || expire) return send(401,{});
+        if(!buckets.has(who))buckets.set(who,new Map());
+        const files=buckets.get(who);
+        if(u.pathname.endsWith("/about"))return send(200,{user:{permissionId:who,emailAddress:who+"@example.invalid"}});
+        if(u.pathname.endsWith("/generateIds"))return send(200,{ids:["f"+(++n)]});
+        if(method==="POST"){
+          const blocks=req.postData().split("\r\n").filter(x=>x.startsWith("{")).map(x=>JSON.parse(x));
+          const [meta,batch]=blocks;
+          sent.push({who,id:meta.id,batch});
+          if(files.has(meta.id))return send(409,{});
+          files.set(meta.id,batch);
+          if(drop){drop=false;return route.abort("connectionreset");}
+          return send(200,{id:meta.id});
+        }
+        if(u.pathname.endsWith("/files")){
+          const items=hide?[]:[...files.keys()];if(hide)hide--;
+          return send(200,{files:items.map(id=>({id}))});
+        }
+        const file=u.pathname.split("/").at(-1);
+        return files.has(file)?send(200,files.get(file)):send(404,{});
+      });
+    }
+  };
+}
+
+const btn=(page,name)=>page.getByRole("button",{name,exact:true});
+const panel=page=>page.getByRole("dialog",{name:"Синхронизация"});
+const snapshot=page=>page.evaluate(()=>{
+  const a=JSON.parse(localStorage.getItem("quiet-day-drive-active"));
+  return a ? JSON.parse(localStorage.getItem("quiet-day-drive:"+encodeURIComponent(a.client)+":"+encodeURIComponent(a.id))) : null;
+});
+async function open(page) {
+  if(await btn(page,"Статус синхронизации").count()) await btn(page,"Статус синхронизации").click();
+  else {
+    if(!await btn(page,"Синхронизация").count())await btn(page,"Настройки").click();
+    await btn(page,"Синхронизация").click();
+  }
+  await expect(panel(page)).toBeVisible();
+}
+async function close(page) {
+  await btn(page,"Закрыть синхронизацию").click();
+  const exit=page.locator(".shade form h2 button");
+  if(await exit.count())await exit.click();
+}
+async function setup(browser, fake, account, initial, phone=false) {
+  const context=await browser.newContext(phone?{viewport:{width:390,height:844},hasTouch:true}:{});
+  await fake.route(context, account);
+  await context.addInitScript(({id,initial})=>{
+    if(!sessionStorage.getItem("seed")){
+      localStorage.setItem("quiet-day-drive-client",id);
+      if(initial)localStorage.setItem("quiet-day-v1",JSON.stringify(initial));
+      sessionStorage.setItem("seed","done");
+    }
+  },{id,initial});
+  const page=await context.newPage();
+  await page.clock.setFixedTime(new Date(day+"T12:00:00+03:00"));
+  await page.goto(url);
+  return {context,page};
+}
+async function connect(page, first, upload=false) {
+  await open(page);
+  await page.waitForFunction(()=>!!window.google?.accounts?.oauth2);
+  await btn(page, first ? "Подключить Google Диск" : "Подключить Google снова").click();
+  if(first) await btn(page,upload?"Загрузить локальный дневник":"Использовать этот аккаунт").click();
+}
+async function sync(page) {
+  if(!await panel(page).count())await open(page);
+  await btn(page,"Синхронизировать сейчас").click();
+  await expect(panel(page).getByRole("status")).toContainText("Синхронизировано");
+}
+async function applyBook(page,next) {
+  await btn(page,"Настройки").click();
+  await btn(page,"Резервная копия").click();
+  await page.getByLabel("Выбрать файл для восстановления").setInputFiles({
+    name:"test.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(next))
+  });
+  await btn(page,"Заменить дневник…").click();
+  await btn(page,"Подтвердить замену").click();
+}
+const food=(name,g,id)=>({name,g,id,v:[100,2,3,4],meal:"breakfast"});
+
+test("ПК и телефон подтягивают историю и объединяют изменения без дубликатов",async({browser})=>{
+  const drive=fake();
+  const pc=await setup(browser,drive,"alex",book());
+  const phone=await setup(browser,drive,"alex",null,true);
+  try{
+    await connect(pc.page,true,true);
+    expect(drive.sent).toHaveLength(0);
+    await sync(pc.page);
+    await connect(phone.page,true);
+    expect((await snapshot(phone.page)).book).toEqual(book());
+    await close(pc.page);
+    await close(phone.page);
+    const a=book(), b=book();
+    a.days[day].food.push(food("Груша",150,"pear"));
+    b.days[day].food.push(food("Творог",180,"curd"));
+    await Promise.all([applyBook(pc.page,a),applyBook(phone.page,b)]);
+    await Promise.all([sync(pc.page),sync(phone.page)]);
+    await Promise.all([sync(pc.page),sync(phone.page)]);
+    const x=(await snapshot(pc.page)).book,y=(await snapshot(phone.page)).book;
+    expect(x).toEqual(y);
+    expect(x.days[day].food.map(x=>x.id).sort()).toEqual(["banana","curd","pear"]);
+  }finally{await pc.context.close();await phone.context.close();}
+});
+
+test("ответ потерян, после перезапуска отправка повторяется с тем же ID",async({browser})=>{
+  const drive=fake();
+  const {context,page}=await setup(browser,drive,"retry",book());
+  try{
+    await connect(page,true,true);
+    drive.lostReply();
+    await btn(page,"Синхронизировать сейчас").click();
+    await expect(panel(page).getByRole("alert")).toContainText("Нет связи");
+    const {upload,pending}=await snapshot(page);
+    expect(upload.driveId).toBe(drive.sent[0].id);
+    expect(pending.length).toBeGreaterThan(0);
+    await page.reload();
+    drive.hideNextList();
+    await connect(page,false);
+    drive.hideNextList(); // Даже если список ещё не увидел файл, повтор безопасен.
+    await sync(page);
+    expect(drive.sent.map(x=>x.id)).toEqual([upload.driveId,upload.driveId]);
+    expect((await snapshot(page)).pending).toEqual([]);
+  }finally{await context.close();}
+});
+
+test("удаление против правки даёт выбор и не мешает синхронизации соседних записей",async({browser})=>{
+  const drive=fake();
+  const pc=await setup(browser,drive,"conflict",book());
+  const phone=await setup(browser,drive,"conflict",null,true);
+  try{
+    await connect(pc.page,true,true);
+    await sync(pc.page);
+    await connect(phone.page,true);
+    await close(pc.page);await close(phone.page);
+    const a=book(),b=book();
+    a.days[day].food=[];
+    a.days[day].note="Независимо от конфликта";
+    b.days[day].food[0].g=150;
+    await applyBook(pc.page,a);await applyBook(phone.page,b);
+    await sync(pc.page);await sync(phone.page);await sync(pc.page);
+    const conflicts=pc.page.getByRole("region",{name:"Конфликты синхронизации"});
+    await expect(conflicts.locator(".sync-option").filter({hasText:"Удалить запись"})).toBeVisible();
+    await expect(conflicts.getByText(/Банан · 150 г/)).toBeVisible();
+    expect((await snapshot(phone.page)).book.days[day].note).toBe(a.days[day].note);
+    await conflicts.locator(".sync-option").filter({hasText:"Удалить запись"}).getByRole("button").click();
+    await sync(pc.page);await sync(phone.page);
+    expect((await snapshot(phone.page)).book.days[day].food).toEqual([]);
+    await expect(phone.page.getByRole("region",{name:"Конфликты синхронизации"})).toHaveCount(0);
+  }finally{await pc.context.close();await phone.context.close();}
+});
+
+test("при смене аккаунта чужая очередь не попадает на Диск",async({browser})=>{
+  const drive=fake();
+  const {context,page}=await setup(browser,drive,"one",book());
+  try{
+    await connect(page,true,true);
+    const queued=(await snapshot(page)).pending;
+    expect(queued.length).toBeGreaterThan(0);
+    await page.evaluate(()=>window.testDriveIdentity="two");
+    await btn(page,"Сменить аккаунт").click();
+    await expect(panel(page)).toContainText("two@example.invalid");
+    await btn(page,"Использовать этот аккаунт").click();
+    expect((await snapshot(page)).book).toBeNull();
+    await sync(page);
+    expect(drive.sent).toHaveLength(0);
+    await page.evaluate(()=>window.testDriveIdentity="one");
+    await btn(page,"Сменить аккаунт").click();
+    await btn(page,"Использовать этот аккаунт").click();
+    expect((await snapshot(page)).pending).toEqual(queued);
+    await sync(page);
+    expect(drive.sent.map(x=>x.who)).toEqual(["one"]);
+  }finally{await context.close();}
+});
