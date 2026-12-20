@@ -43,10 +43,10 @@ export function productLookup(custom: Product[] = []) {
 }
 
 export function productHistory<D extends { food: Item[] }>(
-  days: Record<string, D>, custom: Product[] | undefined, selected: Item,
+  days: Record<string, D>, custom: Product[] | undefined, selected: Item | Product,
 ) {
   const lookup = productLookup(custom);
-  const product = lookup.resolve(selected);
+  const product = "g" in selected ? lookup.resolve(selected) : selected;
   if (!product) return;
   const id = cardId(product);
   const linked = new Set<Item>();

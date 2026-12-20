@@ -42,6 +42,80 @@ const saveCard = (page) => button(page, "Сохранить продукт").cli
 const entry = (page, index) => page.locator(".food-entry").nth(index);
 const nutrient = (page, name) => page.getByLabel(name, { exact: true });
 
+test("Шестерёнка открывает общий редактор и сохраняет черновик с соседними порциями", async ({ page }) => {
+  await add(page, 19, "Салат 80 г, Сыр 50 г");
+  await add(page, 20, "Салат 190 г");
+  const before = await book(page);
+  await button(page, "Добавить").click();
+  const input = page.getByRole("combobox");
+  const text = "Сыр, 150 г Салат, 3 яйца";
+  await input.fill(text);
+  await nutrient(page, "Вес порции Сыр").fill("71");
+  const gear = button(page, "Настроить продукт Салат");
+  await gear.click();
+  await expect(page.locator("form [role=status]")).toContainText("Количество записей — 2");
+  await nutrient(page, "ккал").fill("151");
+  await nutrient(page, "Название").fill(" сЫр ");
+  await expect(button(page, "Сохранить продукт")).toBeDisabled();
+  await button(page, "Отмена").click();
+  await expect(input).toHaveValue(text);
+  await expect(nutrient(page, "Вес порции Сыр")).toHaveValue("71");
+  await expect(nutrient(page, "Вес порции Салат")).toHaveValue("150");
+  await expect(nutrient(page, "Количество Яйцо")).toHaveValue("3");
+  expect(await book(page)).toEqual(before);
+  await gear.click();
+  await nutrient(page, "Название").fill("Салат с фасолью");
+  await nutrient(page, "ккал").fill("151");
+  await button(page, "В штуках").click();
+  await nutrient(page, "Вес одной штуки").fill("120");
+  await saveCard(page);
+  await expect(input).toHaveValue("Сыр, 150 г Салат с фасолью, 3 яйца");
+  await expect(nutrient(page, "Вес порции Салат с фасолью")).toHaveValue("150");
+  await expect(nutrient(page, "Вес порции Сыр")).toHaveValue("71");
+  await expect(nutrient(page, "Количество Яйцо")).toHaveValue("3");
+  await expect(page.locator("form b")).toHaveText("≈ 708 ккал");
+  const expected = structuredClone(before.days);
+  for (const date of [day(19), day(20)]) {
+    expected[date].food[0].name = "Салат с фасолью";
+    expected[date].food[0].v[0] = 151;
+  }
+  expect((await book(page)).days).toEqual(expected);
+  await button(page, "Увеличить количество").click();
+  await expect(input).toHaveValue("Сыр, 150 г Салат с фасолью, Яйцо 4 шт");
+  await button(page, "Добавить в дневник").click();
+  await page.reload();
+  const saved = await book(page);
+  expect(saved.days[day(20)].food.map((x) => x.g)).toEqual([190, 71, 150, 200]);
+  expect(saved.days[day(20)].food[2].productId).toBe(before.days[day(19)].food[0].productId);
+  await entry(page, 0).click();
+  await editCard(page);
+  await expect(nutrient(page, "Название")).toHaveValue("Салат с фасолью");
+  await expect(nutrient(page, "ккал")).toHaveValue("151");
+  await expect(nutrient(page, "Вес одной штуки")).toHaveValue("120");
+});
+
+test("Шестерёнка без истории сохраняет количество, ручной вес и выбор", async ({ page }) => {
+  await button(page, "Добавить").click();
+  const input = page.getByRole("combobox");
+  await input.fill("Яйцо 3, Гречка, Яйцо 100 г");
+  await nutrient(page, "Вес порции Гречка").fill("150");
+  await button(page, "Настроить продукт Гречка").click();
+  await expect(page.locator("form [role=status]")).toContainText("Количество записей — 0");
+  await button(page, "В штуках").click();
+  await nutrient(page, "Вес одной штуки").fill("60");
+  await saveCard(page);
+  await expect(nutrient(page, "Вес порции Гречка")).toHaveValue("150");
+  await button(page, "Настроить продукт Яйцо").first().click();
+  await nutrient(page, "Название").fill("Яйцо отборное");
+  await nutrient(page, "Вес одной штуки").fill("55");
+  await saveCard(page);
+  await expect(input).toHaveValue("Яйцо отборное 3, Гречка 150 г, Яйцо отборное 100 г");
+  await expect(nutrient(page, "Количество Яйцо отборное")).toHaveValue("3");
+  await expect(page.locator(".portion-weight")).toHaveText("3 × 55 г = 165 г");
+  await expect(nutrient(page, "Вес порции Яйцо отборное")).toHaveValue("100");
+  expect((await book(page)).days[day(20)]).toBeUndefined();
+});
+
 test("Правка продукта из копии меняет КБЖУ всех порций и итоги, сохраняя количества", async ({ page }, info) => {
   await add(page, 19, "2 яйца, Яйцо 150 г, Гречка 100 г");
   await add(page, 20, "3 яйца");

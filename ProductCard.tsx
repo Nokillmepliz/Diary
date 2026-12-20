@@ -102,7 +102,7 @@ export function UnitFields({ name, unit, weight, onChange }: {
 export function ProductCard({ product, products, onSave, onClose, affected, error }: {
   product: Product | null;
   products?: Product[];
-  affected?: number;
+  affected?: number | null;
   error?: string;
   onSave: (card: Product) => void;
   onClose: () => void;
@@ -115,15 +115,16 @@ export function ProductCard({ product, products, onSave, onClose, affected, erro
     nutrition: product?.v?.map((n) => n == null ? "" : String(n).replace(".", ",")),
   }));
   const correcting = affected !== undefined;
-  const ambiguous = affected === 0;
-  const editable = !product || (correcting && !ambiguous);
-  const nameError = !editable ? "" :
+  const ambiguous = affected === null;
+  const nameError = ambiguous ? "" :
     !name.trim() ? "Введите название продукта." :
     nameTaken(name, products, product) ? "Продукт с таким названием уже есть в справочнике." :
     foodSeparator.test(name) ? "Введите одно название без разделителей списка." : "";
   const showError = !!nameError && (!!product || !!name);
   return (
-    <form onSubmit={(e) => {
+    <form onKeyDown={(e) => {
+      if (e.key === "Escape") { e.preventDefault(); onClose(); }
+    }} onSubmit={(e) => {
       e.preventDefault();
       if (nameError || ambiguous || (unit === "pieces" && !weight) ||
         ![0, 1, 2, 3].every((i) => Number.isFinite(values.v[i]))) return;
@@ -139,7 +140,7 @@ export function ProductCard({ product, products, onSave, onClose, affected, erro
       </h2>
       <label className="product-name">
         Название
-        <input required autoFocus={editable} readOnly={!editable} value={name}
+        <input required autoFocus={!ambiguous} readOnly={ambiguous} value={name}
           aria-invalid={showError} aria-describedby={showError ? "product-name-error" : undefined}
           onChange={(e) => rename(e.target.value)} />
       </label>
@@ -148,12 +149,12 @@ export function ProductCard({ product, products, onSave, onClose, affected, erro
         onChange={(next, grams) => { setUnit(next); setWeight(grams); }} />}
       <div>
         КБЖУ на 100 г
-        <NutritionFields item={values} readOnly={ambiguous || (!!product && !correcting)}
+        <NutritionFields item={values} readOnly={ambiguous}
           onEdit={(field, raw) => setValues(changeNutrient(values, field, raw))} />
       </div>
       {ambiguous ? <small role="alert">Не удалось однозначно определить карточку. Записи останутся без изменений.</small>
         : correcting && <small role="status">
-        Название и КБЖУ изменятся за все даты. Количество записей — {affected}.
+        Изменения названия и КБЖУ применятся за все даты. Количество записей — {affected}.
         Вес и количество в них сохранятся.
       </small>}
       {error && <small role="alert">{error}</small>}
@@ -180,7 +181,7 @@ export function FoodPortion({ item, title = item.name, onSettings, onCount, onGr
           {title}
           {onSettings && (
             <button type="button" className="edit-unit" aria-label={"Настроить продукт " + title}
-              title="Как считать порцию?" onClick={onSettings}>
+              title="Редактировать продукт" onClick={onSettings}>
               <Settings2 />
             </button>
           )}
@@ -250,6 +251,25 @@ export function EditablePortion({ item, portion, onChange }: {
 
 type ProductEdit = { product: Product; products?: Product[]; count: number; save: (card: Product) => boolean };
 
+export function ProductEditor({ edit, fallback, onClose, onSaved }: {
+  edit?: ProductEdit | null;
+  fallback: Product;
+  onClose: () => void;
+  onSaved?: (card: Product) => void;
+}) {
+  const [error, setError] = state("");
+  return <ProductCard product={edit?.product ?? fallback} affected={edit?.count ?? null}
+    products={edit?.products} onClose={onClose} error={error}
+    onSave={(card) => {
+      if (!edit?.save(card)) {
+        setError("Не удалось сохранить изменения. Проверьте хранилище браузера.");
+        return;
+      }
+      onSaved?.(card);
+      onClose();
+    }} />;
+}
+
 export function PortionEditor({ item, onSave, onClose, onEditProduct }: {
   item: Item;
   onEditProduct: () => ProductEdit | undefined;
@@ -259,14 +279,12 @@ export function PortionEditor({ item, onSave, onClose, onEditProduct }: {
   const dialog = React.useRef<HTMLDialogElement>(null);
   React.useEffect(() => { dialog.current?.showModal(); }, []);
   const [edit, setEdit] = state<ProductEdit | null>();
-  const [error, setError] = state("");
   const [draft, setPortion] = state(item);
   // Вес остаётся черновиком, название и КБЖУ берём из сохранённой записи.
   const portion = { ...draft, name: item.name, v: item.v };
   const valid = validPortion(portion);
   const [kcal, ...macros] = total([portion]);
   function back() {
-    setError("");
     setEdit(undefined);
   }
   return (
@@ -275,12 +293,8 @@ export function PortionEditor({ item, onSave, onClose, onEditProduct }: {
       onCancel={(event) => {
         if (edit !== undefined) { event.preventDefault(); back(); }
       }}>
-      {edit !== undefined ? <ProductCard product={edit?.product ?? item} affected={edit?.count ?? 0}
-        products={edit?.products} onClose={back} error={error}
-        onSave={(card) => {
-          if (edit?.save(card)) back();
-          else setError("Не удалось сохранить изменения. Проверьте хранилище браузера.");
-        }} /> : <form method="dialog" onSubmit={() => onSave(portion)}>
+      {edit !== undefined ? <ProductEditor edit={edit} fallback={item} onClose={back} /> :
+        <form method="dialog" onSubmit={() => onSave(portion)}>
         <h2 id="portion-heading">
           <Sprout /> Изменить порцию
           <button type="button" aria-label="Закрыть без сохранения" onClick={() => dialog.current?.close()}>

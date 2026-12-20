@@ -21,11 +21,11 @@ import { newFoodEntry, total, type Item } from "./food";
 import { RepeatFood } from "./RepeatFood";
 import { productHistory, productLookup } from "./productHistory";
 import {
-  catalog, changeCount, configurePortion, editFood, editNutrition,
+  catalog, changeCount, configurePortion, editFood, editNutrition, refreshDraftProduct,
   foodParts, instrumentalKeys, matchingKeys, productKey, saveFood, upsertProduct,
   type FoodDraft, type Product,
 } from "./foodEditor";
-import { FoodPortion, NutritionFields, PortionEditor, ProductCard, UnitFields } from "./ProductCard";
+import { FoodPortion, NutritionFields, PortionEditor, ProductCard, ProductEditor, UnitFields } from "./ProductCard";
 import { NutritionList } from "./NutritionList";
 import { normalizeWeight, WeightInput } from "./WeightInput";
 import { ExerciseList } from "./ExerciseList";
@@ -210,7 +210,7 @@ function App() {
     const entries = portions.map((item) => newFoodEntry({ ...item, productId: lookup.identify(item) }));
     update({ food: d.food.concat(entries) }, b.names, products);
   }
-  function editEntryProduct(item: Item) {
+  function editProduct(item: Item | Product) {
     const history = productHistory(b.days, b.products, item);
     if (!history) return;
     const { product, count, correctedDays } = history;
@@ -228,14 +228,10 @@ function App() {
       },
     };
   }
-  function saveProduct(card: Product) {
+  function createProduct(card: Product) {
     const products = upsertProduct(b.products, card);
     save({ ...b, products });
-    if (product) {
-      list(configurePortion(items, card.name, card.unit ?? "grams", card.pieceWeight, card));
-    } else {
-      list(editFood(card.name, [], catalog(products), { index: 0, product: card }));
-    }
+    list(editFood(card.name, [], catalog(products), { index: 0, product: card }));
     configure(undefined);
   }
   const [k, p, f, c] = total(d.food),
@@ -433,7 +429,7 @@ function App() {
       <footer>Тихий день · v{version}</footer>
       {editingPortion !== null && (
         <PortionEditor item={d.food[editingPortion]} onClose={() => editPortion(null)}
-          onEditProduct={() => editEntryProduct(d.food[editingPortion])}
+          onEditProduct={() => editProduct(d.food[editingPortion])}
           onSave={(portion) => update({
             food: d.food.map((entry, index) => index === editingPortion ? portion : entry),
           })}
@@ -443,8 +439,13 @@ function App() {
         <RepeatFood destination={date} days={b.days} onConfirm={appendFood} onClose={() => show("")} />
       ) : product !== undefined ? (
         <div className="shade">
-          <ProductCard product={product} products={b.products}
-            onClose={() => configure(undefined)} onSave={saveProduct} />
+          {product ? (
+            <ProductEditor edit={editProduct(product)} fallback={product}
+              onClose={() => configure(undefined)} onSaved={(card) => list(refreshDraftProduct(items, card))} />
+          ) : (
+            <ProductCard product={null} products={b.products}
+              onClose={() => configure(undefined)} onSave={createProduct} />
+          )}
         </div>
       ) : (modal || !book) && (
         <div className="shade">

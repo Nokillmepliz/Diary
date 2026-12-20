@@ -91,25 +91,50 @@ function applyUnit(item: FoodDraft, unit: Unit, pieceWeight = 0): FoodDraft {
   return next;
 }
 
-// Правка счётчика или смена единицы не должна менять разделители и соседние порции.
-function writeAmount(items: FoodDraft[], index: number, amount: string) {
+// Заменяем только одну позицию, сохраняя разделители и поля соседних порций.
+function writePart(items: FoodDraft[], index: number, name: string, title: string) {
   const current = items[index];
   const raw = current.original ?? "";
-  const title = current.card?.name ?? current.title;
-  const name = title + " " + amount;
   const text = current.text.replace(current.text.trim(), () => name);
   const shift = text.length - current.text.length;
   const original = raw.slice(0, current.start) + text + raw.slice(current.start + current.text.length);
   return items.map((item, i) => i === index
-    ? { ...item, name, title, text, original, measure: readAmount(name) }
+    ? { ...item, name, title, text, original, measure: name === title ? { title, at: 0 } : readAmount(name) }
     : { ...item, original, start: item.start + (i > index ? shift : 0) });
 }
 
-export function configurePortion(items: FoodDraft[], name: string, unit: Unit, weight = 0, card?: Product) {
+function writeAmount(items: FoodDraft[], index: number, amount: string) {
+  const title = items[index].card?.name ?? items[index].title;
+  return writePart(items, index, title + " " + amount, title);
+}
+
+export function refreshDraftProduct(items: FoodDraft[], card: Product) {
+  const unit = card.unit ?? "grams";
+  let next = items.slice();
+  for (let i = 0; i < next.length; i++) {
+    const item = next[i];
+    if (!item.card || cardId(item.card) !== cardId(card)) continue;
+    next[i] = { ...item, card, v: card.v, mode: "selected" };
+    const explicitGrams = item.pieces == null && (!item.estimated || item.measure.kind);
+    if ((unit === "grams" && item.pieces != null) ||
+        (unit === "pieces" && explicitGrams && item.measure.kind !== "grams")) {
+      // Иначе прежние «150» после перехода на штуки превратятся в 150 штук.
+      next = writeAmount(next, i, item.g + " г");
+    } else if (item.card.name !== card.name) {
+      const { at, title } = item.measure;
+      const name = item.name.slice(0, at) + card.name + item.name.slice(at + title.length);
+      next = writePart(next, i, name, card.name);
+    }
+    next[i] = applyUnit(next[i], unit, card.pieceWeight);
+  }
+  return next;
+}
+
+export function configurePortion(items: FoodDraft[], name: string, unit: Unit, weight = 0) {
   const key = productKey(name);
   let next = items.map((item) => {
     if (productKey(item.card?.name ?? item.title) !== key || item.mode === "pending") return item;
-    return applyUnit(card ? { ...item, card, mode: "selected" } : item, unit, weight);
+    return applyUnit(item, unit, weight);
   });
   items.forEach((item, i) => {
     if (item.pieces != null && next[i].pieces == null && item.measure.kind)
