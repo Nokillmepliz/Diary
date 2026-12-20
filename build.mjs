@@ -1,5 +1,6 @@
 import { build } from "esbuild";
 import { readFileSync, writeFileSync } from "node:fs";
+const { version } = JSON.parse(readFileSync("package.json", "utf8"));
 const js = (
   await build({
     entryPoints: ["app.tsx"],
@@ -17,3 +18,4 @@ writeFileSync(
     js.replaceAll("</script", "<\\/script") +
     "</script></html>",
 );
+writeFileSync("sw.js", readFileSync("service-worker.source.js", "utf8").replace("__QUIET_DAY_VERSION__", version));

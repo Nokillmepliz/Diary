@@ -164,7 +164,8 @@ export function change(j: Journal, book: Book, device: string, initialImport = f
     }
     if (initialImport && key.startsWith('["o",') && active.has(key)) continue;
     const variants = active.get(key) ?? [];
-    if (!initialImport && variants.some(o => !same(o.value,variants[0].value))) continue;
+    if (!initialImport && variants.some(o => !same(o.value,variants[0].value)))
+      throw new Error("Сначала выберите вариант записи в настройках синхронизации.");
     ops.push(revision(key,value,initialImport ? [] : variants,device));
   }
   if (!ops.length) return j;

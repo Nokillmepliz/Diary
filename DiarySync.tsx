@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Cloud, X } from "lucide-react";
 import type { Book } from "./backup";
+import driveConfig from "./drive-config.json";
 import { clientSetting, hosted, loadGoogle, sameAccount, startGoogle, validClient } from "./googleDrive";
 import { conflictTitle, type Op } from "./syncModel";
 import type { Connection, DiarySync as Controller } from "./useDiarySync";
@@ -8,14 +9,14 @@ import type { Connection, DiarySync as Controller } from "./useDiarySync";
 function configured() {
   try {
     return localStorage.getItem(clientSetting) ||
-      document.querySelector<HTMLMetaElement>('meta[name="quiet-day-google-client"]')?.content || "";
+      driveConfig.clientId || "";
   } catch { return ""; }
 }
 
-type Props = { sync: Controller; book: Book | null; close: () => void; local: () => Book | null; auto: boolean };
+type Props = { sync: Controller; book: Book | null; close: () => void; local: () => Book | null; auto: boolean; setAuto: (value: boolean) => void };
 const countDays = (b: Book | null) => b && Object.keys(b.days).length || 0;
 
-export function DiarySync({ sync, book, close, local, auto }: Props) {
+export function DiarySync({ sync, book, close, local, auto, setAuto }: Props) {
   const panel = useRef<HTMLDialogElement>(null);
   const mounted = useRef(false);
   const [client,setClient] = useState(()=>sync.account?.client || configured());
@@ -81,6 +82,10 @@ export function DiarySync({ sync, book, close, local, auto }: Props) {
           {sync.account && <>
             <p>{sync.account.email || "Google Диск подключён"} · <span role="status">{sync.status}</span></p>
             {sync.pending > 0 && <p>Изменений в очереди: {sync.pending}</p>}
+            <label>
+              <input type="checkbox" checked={auto} onChange={(e)=>action(()=>setAuto(e.target.checked))} />
+              Синхронизировать автоматически
+            </label>
             {auto && <p>Изменения отправляются при открытом дневнике и действующем доступе Google.</p>}
           </>}
           {!preview && <>

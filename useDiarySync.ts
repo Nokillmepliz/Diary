@@ -70,9 +70,15 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
   function save(book: Book) {
     const who = a.current;
     if (!who) throw new Error("Нет подключённого аккаунта.");
-    const next = transact(who,j=>change(j,book,device()));
-    changedAt.current = Date.now();
-    return next.book ?? book;
+    try {
+      const next = transact(who,j=>change(j,book,device()));
+      changedAt.current = Date.now();
+      setError("");
+      return next.book ?? book;
+    } catch (e) {
+      setError(e instanceof Error && e.name !== "QuotaExceededError" ? e.message : "Нет места для сохранения на устройстве.");
+      throw e;
+    }
   }
 
   async function prepare(drive: Drive): Promise<Connection> {
@@ -135,7 +141,8 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
     setBusy(true);
     setError("");
     try {
-      const known = loadJournal(who).files;
+      const exchange = async () => {
+        const known = loadJournal(who).files;
       const incoming = await drive.list(known);
       let j = transact(who,current=>receive(current,incoming));
       if (incoming.length) onBook(j.book);
@@ -160,6 +167,14 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
           files:[...new Set([...current.files,upload.driveId])], syncedAt:Date.now() }));
       } else {
         transact(who,current=>({ ...current,syncedAt:Date.now() }));
+      }
+      };
+      if (navigator.locks) {
+        await navigator.locks.request(journalKey(who),{ifAvailable:true},async lock=>{
+          if (lock) await exchange();
+        });
+      } else {
+        await exchange();
       }
     } catch (e) {
       if (sameAccount(a.current,who)) {

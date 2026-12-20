@@ -32,9 +32,14 @@ import { normalizeWeight, WeightInput } from "./WeightInput";
 import { ExerciseList } from "./ExerciseList";
 import { DiaryBackup } from "./DiaryBackup";
 import { DiarySync } from "./DiarySync";
-import { journalKey, readActive } from "./googleDrive";
+import { hosted, journalKey, readActive } from "./googleDrive";
 import { loadJournal, useDiarySync } from "./useDiarySync";
-const automaticDrive = false;
+if (hosted && "serviceWorker" in navigator) {
+  void navigator.serviceWorker.register(new URL("./sw.js", location.href)).catch(() => {
+    // Offline opening is unavailable when the browser blocks service workers.
+  });
+}
+const autoKey = "quiet-day-drive-auto";
 import { backupKey, diaryKey as key, formatBackup, type Book, type Day } from "./backup";
 const today = () =>
   new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
@@ -140,6 +145,10 @@ function App() {
     [product, configure] = state<Product | null | undefined>(undefined),
     [editingPortion, editPortion] = state<number | null>(null),
     [items, list] = state<FoodDraft[]>([]);
+  const [automaticDrive,setAutomaticDrive] = state(() => {
+    try { return localStorage.getItem(autoKey) !== "off"; }
+    catch { return true; }
+  });
   const sync = useDiarySync((next) => {
     set(withLegacyPlan(next));
     fail(false);
@@ -294,7 +303,7 @@ function App() {
         </strong>
         <small>
           {error
-            ? "Не удалось сохранить — проверьте хранилище браузера"
+            ? sync.error || "Не удалось сохранить — проверьте хранилище браузера"
             : book
               ? "✓ Сохранено на устройстве"
               : ""}
@@ -488,7 +497,10 @@ function App() {
         />
       )}
       {modal === "sync" ? (
-        <DiarySync sync={sync} book={book} local={localBook} auto={automaticDrive} close={() => show(book ? "settings" : "")} />
+        <DiarySync sync={sync} book={book} local={localBook} auto={automaticDrive} setAuto={(auto) => {
+          localStorage.setItem(autoKey, auto ? "on" : "off");
+          setAutomaticDrive(auto);
+        }} close={() => show(book ? "settings" : "")} />
       ) : modal === "backup" ? (
         <DiaryBackup current={book} hasSavedData={!!book || (!sync.account && savedRaw.current != null)}
           recovery={recoveryCopy()} close={() => show(book ? "settings" : "")} apply={restore} />

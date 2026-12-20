@@ -10,11 +10,12 @@ const book = () => ({
   days:{ [day]: { note:"", weight:"130", steps:"",names:[],reps:{},
     food:[{id:"banana",name:"Банан",g:120,v:[89,1,0.3,23],meal:"breakfast"}] } }
 });
-let server, url;
+let server, url, shellUnreachable=false;
 
 test.beforeAll(async () => {
   server=http.createServer((req,res)=>{
     const file = new URL(req.url,"http://localhost").pathname.split("/").at(-1) || "Diary.html";
+    if (shellUnreachable && file === "Diary.html") { res.destroy(); return; }
     if (!["Diary.html","sw.js","index.html"].includes(file)) { res.writeHead(404).end(); return; }
     const p=path.resolve(__dirname,"..",file);
     if (!fs.existsSync(p)) {res.writeHead(404).end();return;}
@@ -91,16 +92,16 @@ async function close(page) {
   const exit=page.locator(".shade form h2 button");
   if(await exit.count())await exit.click();
 }
-async function setup(browser, fake, account, initial, phone=false) {
+async function setup(browser, fake, account, initial, phone=false, auto=false) {
   const context=await browser.newContext(phone?{viewport:{width:390,height:844},hasTouch:true}:{});
   await fake.route(context, account);
-  await context.addInitScript(({id,initial})=>{
-    if(!sessionStorage.getItem("seed")){
+  await context.addInitScript(({id,initial,auto})=>{
+    if(!localStorage.getItem("quiet-day-drive-client")){
       localStorage.setItem("quiet-day-drive-client",id);
       if(initial)localStorage.setItem("quiet-day-v1",JSON.stringify(initial));
-      sessionStorage.setItem("seed","done");
+      localStorage.setItem("quiet-day-drive-auto",auto?"on":"off");
     }
-  },{id,initial});
+  },{id,initial,auto});
   const page=await context.newPage();
   await page.clock.setFixedTime(new Date(day+"T12:00:00+03:00"));
   await page.goto(url);
@@ -111,6 +112,7 @@ async function connect(page, first, upload=false) {
   await page.waitForFunction(()=>!!window.google?.accounts?.oauth2);
   await btn(page, first ? "Подключить Google Диск" : "Подключить Google снова").click();
   if(first) await btn(page,upload?"Загрузить локальный дневник":"Использовать этот аккаунт").click();
+  else await expect(btn(page,"Синхронизировать сейчас")).toBeEnabled();
 }
 async function sync(page) {
   if(!await panel(page).count())await open(page);
@@ -219,5 +221,59 @@ test("при смене аккаунта чужая очередь не попа
     expect((await snapshot(page)).pending).toEqual(queued);
     await sync(page);
     expect(drive.sent.map(x=>x.who)).toEqual(["one"]);
+  }finally{await context.close();}
+});
+
+test("автоматическая отправка и восстановление офлайн после закрытия страницы",async({browser,browserName})=>{
+  const drive=fake();
+  const pc=await setup(browser,drive,"auto",book(),false,true);
+  try{
+    await connect(pc.page,true,true);
+    await expect.poll(async()=> (await snapshot(pc.page)).pending.length).toBe(0);
+    await close(pc.page);
+    await pc.page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+    await pc.context.setOffline(true);
+    await pc.page.getByPlaceholder("Что запомнилось сегодня?").fill("Офлайн на первом экране");
+    expect((await snapshot(pc.page)).pending.length).toBeGreaterThan(0);
+    await pc.page.close();
+    if (browserName==="firefox") {
+      // Firefox automation's global offline mode can reject new top-level loads
+      // before interception. Instead cut the app-server connection for navigation.
+      shellUnreachable=true;
+      await pc.context.setOffline(false);
+    }
+    const offline=await pc.context.newPage();
+    await offline.clock.setFixedTime(new Date(day+"T12:00:00+03:00"));
+    await offline.goto(url);
+    await expect(offline.getByPlaceholder("Что запомнилось сегодня?")).toHaveValue("Офлайн на первом экране");
+    await offline.getByPlaceholder("Что запомнилось сегодня?").fill("Офлайн после закрытия");
+    const updated=await snapshot(offline);
+    expect(updated.book.days[day].note).toBe("Офлайн после закрытия");
+    expect(updated.pending.length).toBeGreaterThan(0);
+    shellUnreachable=false;
+    await pc.context.setOffline(false);
+    await connect(offline,false);
+    await expect.poll(async()=> (await snapshot(offline)).pending.length).toBe(0);
+    const phone=await setup(browser,drive,"auto",null,true);
+    try {
+      await connect(phone.page,true);
+      expect((await snapshot(phone.page)).book.days[day].note).toBe("Офлайн после закрытия");
+    }finally{await phone.context.close();}
+  }finally{shellUnreachable=false;await pc.context.close();}
+});
+
+test("просроченный доступ не мешает локальной записи и не удаляет очередь",async({browser})=>{
+  const drive=fake();
+  const {context,page}=await setup(browser,drive,"expired",book());
+  try {
+    await connect(page,true,true);
+    drive.expire();
+    await btn(page,"Синхронизировать сейчас").click();
+    await expect(panel(page).getByRole("alert")).toContainText("Подключить Google снова");
+    await close(page);
+    await page.getByPlaceholder("Что запомнилось сегодня?").fill("Локальная заметка без токена");
+    const j=await snapshot(page);
+    expect(j.book.days[day].note).toBe("Локальная заметка без токена");
+    expect(j.pending.length).toBeGreaterThan(0);
   }finally{await context.close();}
 });
