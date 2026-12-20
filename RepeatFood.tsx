@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { CalendarDays, Check, History, X } from "lucide-react";
-import { total, type Item } from "./food";
+import { entryId, total, type Item } from "./food";
 import { EditablePortion, Macros, validPortion } from "./ProductCard";
 
 type Props = {
@@ -12,15 +12,8 @@ type Props = {
 
 type Picked = { key: string; date: string; original: Item; portion: Item };
 
-// Старым записям нужен стабильный ключ только на время выбора. Исходные дни не перезаписываем.
-const legacyIds = new WeakMap<Item, string>();
 function entryKey(date: string, item: Item) {
-  let id = item.id ?? legacyIds.get(item);
-  if (!id) {
-    id = crypto.randomUUID();
-    legacyIds.set(item, id);
-  }
-  return date + ":" + id;
+  return date + ":" + entryId(item);
 }
 
 const formatDate = new Intl.DateTimeFormat("ru-RU", {

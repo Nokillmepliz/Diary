@@ -338,7 +338,8 @@ h2 svg {
 .completion:focus-visible {
   outline: 2px solid #32634f;
 }
-.exercise .grip {
+.exercise .grip,
+.meal-row .meal-grip {
   flex: none;
   color: #577e69;
   padding: 0.9rem 0.6rem;
@@ -347,8 +348,131 @@ h2 svg {
   background: transparent;
 }
 .grip:hover,
-.grip:focus-visible {
+.grip:focus-visible,
+.meal-grip:is(:hover, :focus-visible) {
   background: #edf2eb;
+}
+.meal {
+  position: relative;
+  padding: 0.6rem 0;
+}
+.meal h3 {
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  margin: 0;
+  padding: 0.6rem 0;
+  color: #426d58;
+  font: normal 1.9rem Georgia;
+}
+.meal h3::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: #dce5da;
+}
+.meal .meal-row {
+  position: relative;
+  flex-wrap: nowrap;
+}
+.meal h3 + .meal-row {
+  border-top: 0;
+}
+.meal-row .meal-grip {
+  min-height: 4.4rem;
+  margin-left: -0.5rem;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+.meal-dragging {
+  user-select: none;
+  cursor: grabbing;
+  overflow-anchor: none;
+}
+/* Оставляем запас для компенсации высоты пустых групп и на короткой странице. */
+body:has(.meal-dragging) {
+  min-height: calc(100vh + 30rem);
+}
+.meal-dragging .meal-grip {
+  cursor: grabbing;
+}
+.meal[data-target] {
+  background: #f0f6ee;
+  box-shadow: 0 0 0 0.6rem #f0f6ee;
+  border-radius: 1rem;
+}
+.meal-row[data-moving] {
+  opacity: 0.35;
+}
+.empty-meal {
+  display: block;
+  padding: 0.2rem 0 0.8rem;
+}
+.meal-row[data-insert-before]::before,
+.meal[data-insert-end]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -1px;
+  border-top: 2px dashed #32634f;
+}
+.meal[data-insert-end]::after {
+  top: auto;
+  bottom: 0.4rem;
+}
+.meal-ghost {
+  position: fixed;
+  z-index: 10;
+  pointer-events: none;
+  background: #fffefa;
+  border: 1px solid #a6c4ac;
+  border-radius: 1.2rem;
+  padding: 1rem 1.4rem;
+  max-width: min(22rem, 90vw);
+  box-shadow: 0 0.5rem 1.6rem #25493326;
+}
+.meal-ghost b {
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.meal-menu form {
+  width: min(36rem, 94vw);
+  gap: 1.4rem;
+}
+.meal-menu h2 {
+  margin: 0;
+}
+#move-description {
+  overflow-wrap: anywhere;
+}
+#move-description small {
+  display: block;
+  margin-top: 0.4rem;
+}
+.move-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+.move-actions button {
+  min-height: 4.4rem;
+}
+@container (max-width: 39rem) {
+  .meal .meal-row {
+    gap: 0.6rem;
+  }
+  .meal-row .meal-grip {
+    margin-left: -0.8rem;
+  }
+  .meal .food-entry {
+    gap: 0.3rem 0.6rem;
+  }
+  .meal .food-entry .end {
+    white-space: nowrap;
+  }
 }
 .dragging {
   user-select: none;
@@ -367,7 +491,8 @@ h2 svg {
 .moving .grip {
   cursor: grabbing;
 }
-.exercise-status {
+.exercise-status,
+.meal-description {
   position: absolute;
   width: 1px;
   height: 1px;

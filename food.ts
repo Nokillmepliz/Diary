@@ -39,6 +39,7 @@ const foods: [string, number, number, number, number, number, number?][] = [
 ];
 export type Item = {
   id?: string;
+  meal?: "breakfast" | "lunch" | "dinner";
   productId?: string;
   original?: string;
   estimated?: boolean;
@@ -48,8 +49,20 @@ export type Item = {
   pieceWeight?: number;
   v: number[];
 };
-export function newFoodEntry(item: Item): Item {
-  return { ...item, id: crypto.randomUUID(), v: [...item.v] };
+// До первого перемещения старой строки её идентификатор нужен только в памяти.
+const legacyIds = new WeakMap<Item, string>();
+export function entryId(item: Item) {
+  let id = item.id ?? legacyIds.get(item);
+  if (!id) {
+    id = crypto.randomUUID();
+    legacyIds.set(item, id);
+  }
+  return id;
+}
+
+export function newFoodEntry({ meal, ...item }: Item): Item {
+  // Копия получает собственный ID и не наследует группу исходной порции.
+  return { ...item, id: crypto.randomUUID(), v: [...(item.v ?? [])] };
 }
 
 export const foodSeparator = /(?<!\d),|,(?!\d)|[;+\n]/;

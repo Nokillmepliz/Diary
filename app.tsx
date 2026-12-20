@@ -376,6 +376,7 @@ function App() {
           </div>
           <progress max={+b.kcal || 1} value={k} />
           <NutritionList key={date} food={d.food} values={[p, f, c]} onEdit={editPortion}
+            onReorder={(food) => update({ food })}
             onRemove={(index) => update({ food: d.food.filter((_, j) => j !== index) })} />
           {k > 400 && c * 4 > k * 0.65 && p * 4 < k * 0.12 && (
             <p>Хочется добавить белка? Можно взять творог или яйцо.</p>

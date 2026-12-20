@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { X } from "lucide-react";
 import { total, type Item } from "./food";
 import { macroNames } from "./ProductCard";
+import { MealGroups } from "./MealGroups";
 
 const grams = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
 
@@ -25,11 +26,12 @@ function formatAmount(amount: number | null) {
   return grams.format(amount) + " г";
 }
 
-export function NutritionList({ food, values, onEdit, onRemove }: {
+export function NutritionList({ food, values, onEdit, onRemove, onReorder }: {
   food: Item[];
   values: number[];
   onEdit: (index: number) => void;
   onRemove: (index: number) => void;
+  onReorder: (food: Item[]) => void;
 }) {
   const [active, select] = useState<number | null>(null);
   const contributions = active === null ? null : sources(food, active);
@@ -44,8 +46,8 @@ export function NutritionList({ food, values, onEdit, onRemove }: {
         ))}
       </div>
       {!food.length && <p>Здесь появятся продукты и порции за день.</p>}
-      {food.map((a, i) => (
-        <div className={contributions?.top.has(i) ? "line macro-source" : "line"} key={a.id ?? i}>
+      <MealGroups food={food} onReorder={onReorder} highlighted={contributions?.top}>
+        {(a, i) => <>
           <button className="food-entry" title="Изменить порцию" aria-haspopup="dialog"
             onClick={() => onEdit(i)}>
             <span>{a.name}</span>
@@ -66,8 +68,8 @@ export function NutritionList({ food, values, onEdit, onRemove }: {
             <span className="end">{total([a])[0]} ккал</span>
           </button>
           <button aria-label="Убрать" onClick={() => onRemove(i)}><X /></button>
-        </div>
-      ))}
+        </>}
+      </MealGroups>
     </div>
   );
 }
