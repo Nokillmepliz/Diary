@@ -1,4 +1,4 @@
-import React, { useState as state } from "react";
+import React, { useRef, useState as state } from "react";
 import { createRoot } from "react-dom/client";
 import { version } from "./package.json";
 import {
@@ -29,36 +29,26 @@ import { FoodPortion, NutritionFields, PortionEditor, ProductCard, ProductEditor
 import { NutritionList } from "./NutritionList";
 import { normalizeWeight, WeightInput } from "./WeightInput";
 import { ExerciseList } from "./ExerciseList";
-const key = "quiet-day-v1";
+import { DiaryBackup } from "./DiaryBackup";
+import { backupKey, diaryKey as key, formatBackup, type Book, type Day } from "./backup";
 const today = () =>
   new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
     .toISOString()
     .slice(0, 10);
-type Day = {
-  food: Item[];
-  note: string;
-  weight: string;
-  steps: string;
-  reps: Record<string, string>;
-  completed?: string[];
-  names: string[];
-};
-type Book = {
-  products?: Product[];
-  start: string;
-  initial: string;
-  target: string;
-  kcal: string;
-  goal: string;
-  names: string[];
-  plannedReps?: Day["reps"];
-  days: Record<string, Day>;
-};
-
 function repsFor(names: string[], reps: Day["reps"]) {
   return Object.fromEntries(
     names.filter((name) => Object.hasOwn(reps, name)).map((name) => [name, reps[name]]),
   );
+}
+
+function withLegacyPlan(book: Book | null): Book | null {
+  // Старый формат хранится как есть, а план вычисляется только для интерфейса.
+  if (!book?.names?.length || book.plannedReps) return book;
+  const current = today();
+  const last = Object.keys(book.days).reduce(
+    (latest, day) => day <= current && day > latest ? day : latest, "",
+  );
+  return { ...book, plannedReps: repsFor(book.names, book.days[last]?.reps ?? {}) };
 }
 
 function completedReps(day: Day, name: string, lowerName: string) {
@@ -128,18 +118,11 @@ function StartDateField({ start, earliest }: { start: string; earliest: string }
 }
 
 function App() {
+  const savedRaw = useRef<string | null | undefined>(undefined);
   const [book, set] = state<Book | null>(() => {
       try {
-        const saved: Book | null = JSON.parse(localStorage.getItem(key)!);
-        // В прежних версиях в плане хранились только названия.
-        if (saved?.names?.length && !saved.plannedReps) {
-          const current = today();
-          const last = Object.keys(saved.days).reduce(
-            (latest, day) => day <= current && day > latest ? day : latest, "",
-          );
-          saved.plannedReps = repsFor(saved.names, saved.days[last]?.reps ?? {});
-        }
-        return saved;
+        savedRaw.current = localStorage.getItem(key);
+        return withLegacyPlan(JSON.parse(savedRaw.current!));
       } catch {
         return null;
       }
@@ -152,7 +135,9 @@ function App() {
     [items, list] = state<FoodDraft[]>([]);
   function persist(b: Book) {
     try {
-      localStorage.setItem(key, JSON.stringify(b));
+      const raw = JSON.stringify(b);
+      localStorage.setItem(key, raw);
+      savedRaw.current = raw;
       fail(false);
       return true;
     } catch {
@@ -163,6 +148,29 @@ function App() {
   function save(b: Book) {
     set(b);
     persist(b);
+  }
+  function restore(next: Book) {
+    try {
+      const current = localStorage.getItem(key);
+      if (current !== savedRaw.current)
+        return "Дневник изменился в другой вкладке. Обновите страницу и повторите импорт.";
+      const raw = JSON.stringify(next);
+      if (book || current !== null) {
+        localStorage.setItem(backupKey, book ? formatBackup(book) : current!);
+      }
+      localStorage.setItem(key, raw);
+      savedRaw.current = raw;
+    } catch {
+      return "Не удалось сохранить импорт. Исходный дневник не изменён. Проверьте свободное место в браузере.";
+    }
+    set(withLegacyPlan(next));
+    fail(false);
+    go(today());
+    show("");
+  }
+  function recoveryCopy() {
+    try { return localStorage.getItem(backupKey); }
+    catch { return null; }
   }
   const b =
     book ||
@@ -443,7 +451,10 @@ function App() {
           })}
         />
       )}
-      {modal === "repeat" ? (
+      {modal === "backup" ? (
+        <DiaryBackup current={book} hasSavedData={!!book || savedRaw.current != null}
+          recovery={recoveryCopy()} close={() => show(book ? "settings" : "")} apply={restore} />
+      ) : modal === "repeat" ? (
         <RepeatFood destination={date} days={b.days} onConfirm={appendFood} onClose={() => show("")} />
       ) : product !== undefined ? (
         <div className="shade">
@@ -533,6 +544,7 @@ function App() {
                   Записи хранятся только в этом браузере. Цели можно изменить в
                   настройках.
                 </p>
+                <button type="button" onClick={() => show("backup")}>Резервная копия</button>
               </>
             ) : modal === "food" ? (
               <>

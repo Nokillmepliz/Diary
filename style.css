@@ -1114,3 +1114,21 @@ form h2 {
 .weight-progress progress::-moz-progress-bar {
   background: #67977b;
 }
+
+.backup-dialog {
+  padding: 0;
+  border: 0;
+  border-radius: 1.3rem;
+  max-width: 94vw;
+  max-height: 92vh;
+  background: transparent;
+  color: inherit;
+}
+.backup-dialog::backdrop { background: rgb(20 49 37 / 46%); }
+.backup-form { width: min(36rem, 94vw); overflow-wrap: anywhere; }
+.backup-file { display: grid; gap: .5rem; }
+.backup-file input { width: 100%; min-width: 0; }
+.backup-preview { display: grid; gap: .6rem; }
+.backup-preview :is(h3, p) { margin: 0; }
+.backup-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.backup-form [role="alert"] { color: #8d2929; }
