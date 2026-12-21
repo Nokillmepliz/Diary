@@ -1103,6 +1103,21 @@ form h2 {
   background: transparent;
   width: 100%;
 }
+.product-suggestions button > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.product-suggestions .suggestion-kind {
+  flex: none;
+  margin-left: auto;
+  border: 1px solid #cbd9ce;
+  border-radius: .7rem;
+  padding: .2rem .55rem;
+  background: #fffefa;
+  color: #32634f;
+  font-size: 1.15rem;
+}
 .product-suggestions [aria-selected="true"],
 .product-suggestions button:hover {
   background: #e2eee4;

@@ -252,3 +252,20 @@ test("Новый продукт создаётся из рецепта без п
   await food(page).fill("Грудка вар");
   await expect(page.getByRole("option", { name: "Грудка варёная" })).toBeVisible();
 });
+
+test("Метка «Блюдо» видна только у сохранённого рецепта в подсказках поиска", async ({ page }) => {
+  await saveRecipe(page);
+  await page.locator("form h2 button").click();
+  await addFood(page);
+  await food(page).fill("Макар");
+  const ingredient = page.getByRole("option", { name: "Макароны", exact: true });
+  const dish = page.getByRole("option", { name: "Макароны с сыром", exact: true });
+  await expect(ingredient.locator(".suggestion-kind")).toHaveCount(0);
+  await expect(dish.locator(".suggestion-kind")).toHaveText("Блюдо");
+  await expect(dish).toHaveAccessibleDescription("Блюдо");
+  await dish.click();
+  await amount(page).fill("180");
+  await page.locator("form .submit").click();
+  await expect(page.locator(".food-entry")).toHaveCount(1);
+  await expect(page.locator(".food-entry .suggestion-kind")).toHaveCount(0);
+});

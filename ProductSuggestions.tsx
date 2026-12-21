@@ -6,13 +6,18 @@ export function ProductSuggestions({ id, matches, active, onPick }: {
 }) {
   return (
     <div id={id} className="product-suggestions" role="listbox" hidden={!matches.length}>
-      {matches.map((p, i) => (
-        <button type="button" tabIndex={-1} key={cardId(p)} id={id + "-" + i}
-          role="option" aria-selected={active === i}
-          onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(p)}>
-          {p.name}
-        </button>
-      ))}
+      {matches.map((p, i) => {
+        const optionId = id + "-" + i;
+        return (
+          <button type="button" tabIndex={-1} key={cardId(p)} id={optionId}
+            role="option" aria-selected={active === i} aria-labelledby={optionId + "-label"}
+            aria-describedby={p.recipe ? optionId + "-kind" : undefined}
+            onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(p)}>
+            <span id={optionId + "-label"}>{p.name}</span>
+            {p.recipe && <small id={optionId + "-kind"} className="suggestion-kind">Блюдо</small>}
+          </button>
+        );
+      })}
     </div>
   );
 }
