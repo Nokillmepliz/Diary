@@ -1142,3 +1142,35 @@ form h2 {
 .sync-badge[data-status="local"] { color: #62726a; }
 .sync-badge-description { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .sync-summary { display: inline; font: inherit; font-weight: 700; }
+
+/* Keep scrolling available; only a stationary touch confirms removal. */
+.food-remove {
+  position: relative;
+  touch-action: pan-y pinch-zoom;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+.food-remove-ring {
+  position: absolute;
+  width: 2rem;
+  height: 2rem;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(-90deg);
+  pointer-events: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.food-remove-track { opacity: .25; }
+.food-remove-progress {
+  stroke-dasharray: 100;
+  animation: food-remove-hold var(--food-remove-duration) linear both;
+}
+@keyframes food-remove-hold {
+  from { stroke-dashoffset: 100; }
+  to { stroke-dashoffset: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .food-remove-progress { animation: none; opacity: .65; }
+}

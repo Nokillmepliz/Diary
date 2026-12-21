@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { total, type Item } from "./food";
 import { macroNames } from "./ProductCard";
@@ -24,6 +24,65 @@ function formatAmount(amount: number | null) {
   if (amount === null) return "—";
   if (amount > 0 && amount < 0.01) return "<0,01 г";
   return grams.format(amount) + " г";
+}
+
+const holdMs = 1000;
+
+function RemoveFoodButton({ remove }: { remove: () => void }) {
+  const press = useRef<{id:number; x:number; y:number; started:number} | null>(null);
+  const touchClick = useRef(false);
+  const [holding, setHolding] = useState(false);
+  function cancel() {
+    press.current = null;
+    setHolding(false);
+  }
+  useEffect(() => {
+    function onHidden() { if (document.hidden) cancel(); }
+    document.addEventListener("visibilitychange", onHidden);
+    window.addEventListener("blur", cancel);
+    return () => {
+      document.removeEventListener("visibilitychange", onHidden);
+      window.removeEventListener("blur", cancel);
+    };
+  }, []);
+  function inside(e: React.PointerEvent<HTMLButtonElement>) {
+    const p=press.current;
+    if (!p || p.id !== e.pointerId) return false;
+    const r=e.currentTarget.getBoundingClientRect();
+    return Math.hypot(e.clientX-p.x,e.clientY-p.y) <= 12 &&
+      e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  }
+  return <button type="button" className="food-remove" aria-label="Убрать"
+    title="На сенсорном экране удерживайте 1 секунду" data-holding={holding || undefined}
+    style={{"--food-remove-duration": holdMs+"ms"} as React.CSSProperties}
+    onPointerDown={e=>{
+      touchClick.current=e.pointerType === "touch";
+      if(e.pointerType !== "touch" || !e.isPrimary || e.button !== 0) { cancel(); return; }
+      press.current={id:e.pointerId, x:e.clientX, y:e.clientY, started:performance.now()};
+      setHolding(true);
+    }}
+    onPointerMove={e=>{ if(press.current?.id === e.pointerId && !inside(e)) cancel(); }}
+    onPointerLeave={e=>{ if(press.current?.id === e.pointerId) cancel(); }}
+    onPointerCancel={e=>{ if(press.current?.id === e.pointerId) cancel(); }}
+    onLostPointerCapture={e=>{ if(press.current?.id === e.pointerId) cancel(); }}
+    onPointerUp={e=>{
+      if(press.current?.id !== e.pointerId) return;
+      const confirmed=inside(e) && performance.now()-press.current.started >= holdMs;
+      cancel();
+      if(confirmed) remove();
+    }}
+    onContextMenu={e=>{ if(touchClick.current) e.preventDefault(); }}
+    onClick={e=>{
+      const pointer=(e.nativeEvent as PointerEvent).pointerType;
+      if(pointer === "touch" || (touchClick.current && e.detail > 0 && !pointer)) return;
+      remove();
+    }}>
+    <X />
+    {holding && <svg className="food-remove-ring" viewBox="0 0 32 32" aria-hidden="true">
+      <circle className="food-remove-track" cx="16" cy="16" r="14" />
+      <circle className="food-remove-progress" cx="16" cy="16" r="14" pathLength="100" />
+    </svg>}
+  </button>;
 }
 
 export function NutritionList({ food, values, onEdit, onRemove, onReorder, onSaveCopy }: {
@@ -68,7 +127,7 @@ export function NutritionList({ food, values, onEdit, onRemove, onReorder, onSav
             )}
             <span className="end">{total([a])[0]} ккал</span>
           </button>
-          <button aria-label="Убрать" onClick={() => onRemove(i)}><X /></button>
+          <RemoveFoodButton remove={() => onRemove(i)} />
         </>}
       </MealGroups>
     </div>

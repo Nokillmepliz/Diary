@@ -455,3 +455,46 @@ test("Составное название из справочника остаё
   await expect(page.getByLabel("Количество Пита с сыром")).toHaveValue("2");
   await kcal(page, 630);
 });
+
+test.describe("Удаление еды пальцем", () => {
+  test.use({hasTouch:true, viewport:{width:390,height:844}});
+  test("тап и отмена сохраняют запись; удаляет только полная секунда",async({page})=>{
+    await input(page).fill("Гречка 150");
+    await save(page).click();
+    const remove=page.getByRole("button",{name:"Убрать",exact:true});
+    await remove.tap();
+    await expect(remove).toBeVisible();
+    const r=await remove.boundingBox();
+    const touch={pointerType:"touch",pointerId:7,isPrimary:true,button:0,
+      clientX:r.x+r.width/2,clientY:r.y+r.height/2};
+    await remove.dispatchEvent("pointerdown",touch);
+    await expect(remove.locator(".food-remove-ring")).toBeVisible();
+    await remove.dispatchEvent("pointermove",{...touch,clientX:touch.clientX-24});
+    await expect(remove.locator(".food-remove-ring")).toHaveCount(0);
+    await remove.dispatchEvent("pointerup",touch);
+    await expect(remove).toBeVisible();
+    await remove.dispatchEvent("pointerdown",touch);
+    await remove.dispatchEvent("pointercancel",touch);
+    await expect(remove.locator(".food-remove-ring")).toHaveCount(0);
+    await remove.dispatchEvent("pointerup",touch);
+    await expect(remove).toBeVisible();
+    await remove.dispatchEvent("pointerdown",touch);
+    await expect(remove.locator(".food-remove-ring")).toBeVisible();
+    await page.waitForTimeout(1050);
+    await remove.dispatchEvent("pointerup",touch);
+    await expect(remove).toHaveCount(0);
+    const data=await book(page);
+    expect(data.days[data.start].food).toHaveLength(0);
+  });
+});
+
+test("мышь и клавиатура по-прежнему удаляют без удержания",async({page})=>{
+  await input(page).fill("Гречка 150, 2 яйца");
+  await page.locator("form .submit").click();
+  const remove=page.getByRole("button",{name:"Убрать",exact:true});
+  await expect(remove).toHaveCount(2);
+  await remove.first().click();
+  await expect(remove).toHaveCount(1);
+  await remove.press("Enter");
+  await expect(remove).toHaveCount(0);
+});
