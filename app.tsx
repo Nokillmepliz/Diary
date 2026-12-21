@@ -520,8 +520,8 @@ function App() {
           <h2>
             <Utensils /> Питание
             <button className="undo-food" type="button" disabled={!previousFoodAction}
-              onClick={stepBack}>
-              <Undo2 /> {previousFoodAction ? foodUndoLabels[previousFoodAction.kind] : "Отменить"}
+              aria-describedby={previousFoodAction ? "food-undo-next" : undefined} onClick={stepBack}>
+              <Undo2 /> Отменить
             </button>
             <button className="repeat-trigger" aria-haspopup="dialog" onClick={() => show("repeat")}>
               <History /> Повторить еду
@@ -536,6 +536,9 @@ function App() {
               <Plus /> Добавить
             </button>
           </h2>
+          <small id="food-undo-next" className="food-undo-next" aria-live="polite" aria-atomic="true">
+            {previousFoodAction && foodUndoLabels[previousFoodAction.kind]}
+          </small>
           {notice && <small className="food-undo-notice" role="alert">{notice}</small>}
           <div className="row">
             <b>≈ {k} ккал</b>

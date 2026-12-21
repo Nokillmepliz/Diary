@@ -40,18 +40,35 @@ async function move(page, name, destination) {
   await row(page, name).locator(".meal-grip").click();
   await btn(page.getByRole("dialog", { name: "Переместить в…" }), destination).click();
 }
+const nextUndo = (page) => page.locator("#food-undo-next");
+async function undo(page, action) {
+  const button = btn(page, "Отменить");
+  await expect(nextUndo(page)).toHaveText(action);
+  await expect(button).toHaveAccessibleDescription(action);
+  await button.click();
+}
+const headerPositions = async (page) => Promise.all(
+  ["Отменить", "Повторить еду", "Добавить"].map(async (name) => {
+    const { x, y, width, height } = await btn(page, name).boundingBox();
+    return [x, y, width, height];
+  }),
+);
 test("Отмена по шагам возвращает перенос и удаление в исходные места, потом отменяет добавление", async ({ page }) => {
   await expect(btn(page, "Отменить")).toBeDisabled();
+  const positions = await headerPositions(page);
   await add(page, "Творог");
+  expect(await headerPositions(page)).toEqual(positions);
   const breakfast = meal(page, "Завтрак");
   await btn(row(breakfast, "Овсянка"), "Убрать").click();
   await move(page, "Творог", "Завтрак");
   await expect(titles(breakfast)).toHaveText(["Кофе", "Творог"]);
-  await btn(page, "Отменить перенос").click();
+  expect(await headerPositions(page)).toEqual(positions);
+  await undo(page, "Отменить перенос");
+  expect(await headerPositions(page)).toEqual(positions);
   await expect(titles(meal(page, "Без группы"))).toHaveText(["Творог"]);
-  await btn(page, "Вернуть удалённое").click();
+  await undo(page, "Вернуть удалённое");
   await expect(titles(breakfast)).toHaveText(["Овсянка", "Кофе"]);
-  await btn(page, "Отменить добавление").click();
+  await undo(page, "Отменить добавление");
   await expect(titles(page)).toHaveText(["Овсянка", "Кофе"]);
   await expect(btn(page, "Отменить")).toBeDisabled();
 });
@@ -64,12 +81,12 @@ test("Изменение порции отменяется, заметка ос�
   await expect(btn(page, "Отменить")).toBeDisabled();
   await add(page, "Минтай");
   await field(page).fill(today);
-  await btn(page, "Отменить изменение порции").click();
+  await undo(page, "Отменить изменение порции");
   expect((await book(page)).days[today]).toMatchObject({
     note: "Заметка остаётся", weight: "130", food: breakfast,
   });
   await field(page).fill(yesterday);
-  await btn(page, "Отменить добавление").click();
+  await undo(page, "Отменить добавление");
   expect((await book(page)).days[yesterday].food).toEqual(archive);
 });
 test("Пакет через «Повторить еду» отменяется одним шагом; источник не меняется", async ({ page }) => {
@@ -79,14 +96,14 @@ test("Пакет через «Повторить еду» отменяется �
   await dialog.getByRole("checkbox").nth(1).check();
   await btn(dialog, "Добавить 2 позиции").click();
   await expect(titles(page)).toHaveCount(4);
-  await btn(page, "Отменить добавление").click();
+  await undo(page, "Отменить добавление");
   await expect(titles(page)).toHaveCount(2);
   await expect(btn(page, "Отменить")).toBeDisabled();
   expect((await book(page)).days[yesterday].food).toEqual(archive);
 });
 test("Шестой шаг вытесняет первый, а после перезагрузки история очищается", async ({ page }) => {
   for (const name of ["Творог", "Рис", "Гречка", "Минтай", "Банан", "Яблоко"]) await add(page, name);
-  for (let i = 0; i < 5; i++) await btn(page, "Отменить добавление").click();
+  for (let i = 0; i < 5; i++) await undo(page, "Отменить добавление");
   await expect(btn(page, "Отменить")).toBeDisabled();
   await expect(titles(page)).toHaveText(["Овсянка", "Кофе", "Творог"]);
   await add(page, "Рис");
@@ -101,8 +118,22 @@ test("Отмена не перезаписывает изменения в др�
     b.days[date].note = "Записано в другой вкладке";
     localStorage.setItem(k, JSON.stringify(b));
   }, today);
-  await btn(page, "Отменить добавление").click();
+  await undo(page, "Отменить добавление");
   await expect(page.locator(".food-undo-notice")).toContainText("в другой вкладке");
   expect((await book(page)).days[today].note).toBe("Записано в другой вкладке");
   await expect(titles(page)).toHaveText(["Овсянка", "Кофе", "Творог"]);
+});
+
+test("Подсказка отмены не сдвигает кнопки на 4К", async ({ page }) => {
+  await page.setViewportSize({ width: 3840, height: 2160 });
+  const positions = await headerPositions(page);
+  const hint = await nextUndo(page).boundingBox();
+  await row(page, "Овсянка").locator(".food-entry").click();
+  await page.getByLabel("Вес порции Овсянка").fill("250");
+  await btn(page, "Сохранить изменения").click();
+  await expect(nextUndo(page)).toHaveText("Отменить изменение порции");
+  expect(await headerPositions(page)).toEqual(positions);
+  expect(await nextUndo(page).boundingBox()).toEqual(hint);
+  await undo(page, "Отменить изменение порции");
+  expect(await headerPositions(page)).toEqual(positions);
 });

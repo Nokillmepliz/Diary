@@ -670,8 +670,17 @@ p {
   margin-left: 0;
 }
 .nutrition .undo-food {
+  min-inline-size: 10rem;
+  white-space: nowrap;
   background: #e2eee4;
   color: #244f3a;
+}
+.food-undo-next {
+  display: block;
+  min-block-size: 1.8rem;
+  line-height: 1.8rem;
+  margin: -.9rem 0 .8rem;
+  font-size: 1.3rem;
 }
 .food-undo-notice {
   display: block;

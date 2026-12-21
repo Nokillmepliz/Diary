@@ -419,7 +419,8 @@ test("Отмена еды сохраняет синхронизированну�
     await send(phone.page);
     await add(phone.page, "Гречка"); await send(phone.page);
     await send(pc.page);
-    await btn(pc.page, "Отменить добавление").click();
+    await expect(pc.page.locator("#food-undo-next")).toHaveText("Отменить добавление");
+    await btn(pc.page, "Отменить").click();
     let j = await snapshot(pc.page);
     expect(j.book.days[day].food.map((p) => p.name)).toEqual(["Банан", "Гречка"]);
     await send(pc.page);
@@ -432,7 +433,8 @@ test("Отмена еды сохраняет синхронизированну�
     await btn(phone.page, "Сохранить изменения").click();
     await send(phone.page);
     await send(pc.page);
-    await btn(pc.page, "Отменить добавление").click();
+    await expect(pc.page.locator("#food-undo-next")).toHaveText("Отменить добавление");
+    await btn(pc.page, "Отменить").click();
     await expect(pc.page.locator(".food-undo-notice")).toContainText("Порция уже изменилась");
     j = await snapshot(pc.page);
     expect(j.book.days[day].food.map((p) => [p.name,p.g])).toEqual([
