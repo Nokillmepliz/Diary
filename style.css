@@ -1224,9 +1224,16 @@ form h2 {
   overflow-wrap: anywhere;
   text-align: left;
 }
-.product-suggestions .suggestion-kind {
+.product-suggestions .suggestion-kind { margin-left: auto; }
+.food-entry-details {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .35rem .65rem;
+}
+.dish-badge {
   flex: none;
-  margin-left: auto;
+  white-space: nowrap;
   border: 1px solid var(--nav-border);
   border-radius: .7rem;
   padding: .2rem .55rem;
@@ -1373,9 +1380,7 @@ form h2 {
 .recipe-unit-hint { grid-column: 1 / -1; }
 .recipe-unit-hint button { margin-top: .45rem; }
 .recipe-yield output { margin-left: auto; font-weight: 600; }
-.recipe-yield label { margin-left: auto; white-space: nowrap; }
 .recipe-yield small { display: block; margin-top: .35rem; }
-.recipe-yield-toggle { margin: .55rem 0 0; }
 
 .ingredient-search { position: relative; min-width: 0; }
 .ingredient-search .product-suggestions { margin-top: .35rem; }

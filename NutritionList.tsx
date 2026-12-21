@@ -1,8 +1,10 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { total, type Item } from "./food";
 import { macroNames } from "./ProductCard";
 import { MealGroups } from "./MealGroups";
+import { cardId, type Product } from "./foodEditor";
+import { productLookup } from "./productHistory";
 
 const grams = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
 
@@ -85,8 +87,9 @@ function RemoveFoodButton({ remove }: { remove: () => void }) {
   </button>;
 }
 
-export function NutritionList({ food, values, onEdit, onRemove, onReorder, onSaveCopy }: {
+export function NutritionList({ food, products, values, onEdit, onRemove, onReorder, onSaveCopy }: {
   food: Item[];
+  products?: Product[];
   values: number[];
   onEdit: (index: number) => void;
   onRemove: (index: number) => void;
@@ -94,6 +97,14 @@ export function NutritionList({ food, values, onEdit, onRemove, onReorder, onSav
   onSaveCopy: (food: Item[]) => boolean;
 }) {
   const [active, select] = useState<number | null>(null);
+  const isDish = useMemo(() => {
+    const ids = new Set(products?.filter(p => p.recipe).map(cardId));
+    const lookup = ids.size ? productLookup(products) : null;
+    return (item: Item) => {
+      const id = lookup?.identify(item);
+      return id !== undefined && ids.has(id);
+    };
+  }, [products]);
   const contributions = active === null ? null : sources(food, active);
   return (
     <div className="nutrition-list" data-macro={active ?? undefined}>
@@ -111,11 +122,14 @@ export function NutritionList({ food, values, onEdit, onRemove, onReorder, onSav
           <button className="food-entry" title="Изменить порцию" aria-haspopup="dialog"
             onClick={() => onEdit(i)}>
             <span>{a.name}</span>
-            <small>
-              {a.pieces != null && a.pieces + " шт. · "}
-              {a.estimated ? "≈ " : ""}
-              {a.g.toLocaleString("ru-RU")} г
-            </small>
+            <span className="food-entry-details">
+              {isDish(a) && <small className="dish-badge">Блюдо</small>}
+              <small>
+                {a.pieces != null && a.pieces + " шт. · "}
+                {a.estimated ? "≈ " : ""}
+                {a.g.toLocaleString("ru-RU")} г
+              </small>
+            </span>
             {contributions && active !== null && (
               <span className="macro-amount">
                 <span className="macro-label">

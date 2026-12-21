@@ -605,7 +605,7 @@ function App() {
             </span>
           </div>
           <progress max={+b.kcal || 1} value={k} />
-          <NutritionList key={date} food={d.food} values={[p, f, c]}
+          <NutritionList key={date} food={d.food} products={b.products} values={[p, f, c]}
             onEdit={(index) => { const item = d.food[index]; if (item) editPortion(entryId(item)); }}
             onSaveCopy={(food) => saveFoodAction("add", food)}
             onReorder={moveFood} onRemove={removeFood} />

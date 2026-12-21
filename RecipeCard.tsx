@@ -29,11 +29,6 @@ export function RecipeCard({ product, products, affected, onSave, onClose, Produ
   visibilityAction?: React.ReactNode;
 }) {
   const [name, setName] = useState(product?.name ?? "");
-  // Старые рецепты уже содержат введённый вручную вес. Не заменяем его при открытии.
-  const [manualWeight, setManualWeight] = useState(
-    !!product?.recipe && product.recipe.weightMode !== "auto",
-  );
-  const [weight, setWeight] = useState(product?.recipe ? gramsText(product.recipe.cookedWeight) : "");
   const [inexact, setInexact] = useState<number | null>(null);
   const [rows, setRows] = useState<IngredientDraft[]>(() => product?.recipe?.ingredients.map((p) => ({
     name: p.name, amount: String(p.pieces ?? p.g), unit: p.pieces ? "pieces" : "grams", saved: p,
@@ -60,7 +55,15 @@ export function RecipeCard({ product, products, affected, onSave, onClose, Produ
   });
   const ingredientWeight = Number(gramsText(ingredients.reduce((sum, part) =>
     sum + (part && Number.isFinite(part.g) && part.g >= 0.1 ? part.g : 0), 0)));
-  const cookedWeight = manualWeight ? decimal(weight) : ingredientWeight;
+  const previous = product?.recipe;
+  // Переименование и равнозначная смена единиц не должны пересчитывать старый ручной вес.
+  const preservedWeight = previous && previous.weightMode !== "auto" &&
+    ingredients.length === previous.ingredients.length &&
+    ingredients.every((part, i) => part &&
+      productKey(part.name) === productKey(previous.ingredients[i].name) &&
+      Math.abs(part.g - previous.ingredients[i].g) < 1e-8)
+    ? previous.cookedWeight : undefined;
+  const cookedWeight = preservedWeight ?? ingredientWeight;
   const v = ingredients.every((p): p is RecipeIngredient => !!p) ? recipeNutrition(ingredients, cookedWeight) : null;
   const nameError = !name.trim() ? "" : nameTaken(name, products, product)
     ? "Такое название уже есть в справочнике."
@@ -91,10 +94,6 @@ export function RecipeCard({ product, products, affected, onSave, onClose, Produ
       patch(index, { unit, amount: Number.isInteger(amount) ? gramsText(amount * weight) : row.amount });
     }
   }
-  function toggleManual() {
-    if (!manualWeight) setWeight(ingredientWeight > 0 ? gramsText(ingredientWeight) : "");
-    setManualWeight(!manualWeight);
-  }
   if (adding != null) return <ProductForm product={null} products={products}
     initialName={rows[adding].name.trim()} error={productError} onClose={() => setAdding(null)}
     onSave={(card) => {
@@ -115,7 +114,7 @@ export function RecipeCard({ product, products, affected, onSave, onClose, Produ
       const card: Product = {
         id: product ? cardId(product) : crypto.randomUUID(), name: name.trim(), unit: "grams", v,
         ...(product?.hidden ? { hidden: true as const } : {}),
-        recipe: { cookedWeight, ingredients, weightMode: manualWeight ? "manual" : "auto" },
+        recipe: { cookedWeight, ingredients, weightMode: preservedWeight === undefined ? "auto" : "manual" },
       };
       if (onSave(card)) onClose();
       else setError("Не удалось сохранить блюдо. Проверьте хранилище браузера.");
@@ -193,27 +192,18 @@ export function RecipeCard({ product, products, affected, onSave, onClose, Produ
       <div className="recipe-yield">
         <div className="line recipe-weight">
           <span>Вес готового блюда</span>
-          {manualWeight ? (
-            <label>
-              <input aria-label="Вес готового блюда, г" inputMode="decimal"
-                placeholder="г" value={weight} onChange={(e) => setWeight(e.target.value)} /> г
-            </label>
-          ) : (
-            <output aria-label="Вес готового блюда" aria-live="polite">
-              {ingredientWeight > 0 ? show(ingredientWeight) + " г" : "—"}
-            </output>
-          )}
+          <output aria-label="Вес готового блюда" aria-live="polite">
+            {cookedWeight > 0 ? show(cookedWeight) + " г" : "—"}
+          </output>
         </div>
-        {manualWeight && <small>Сумма ингредиентов: {show(ingredientWeight)} г</small>}
-        <button type="button" className="recipe-yield-toggle" onClick={toggleManual}>
-          {manualWeight ? "Считать по ингредиентам" : "Указать вес после готовки"}
-        </button>
+        {preservedWeight !== undefined && preservedWeight !== ingredientWeight &&
+          <small>Сохранённый вес. Если изменить состав, вес сложится по ингредиентам.</small>}
       </div>
       {v && <small className="recipe-nutrition">
         На 100 г: {show(v[0])} ккал · Б {show(v[1])} · Ж {show(v[2])} · У {show(v[3])} г
       </small>}
       {affected != null && affected > 0 && <small>
-        При исправлении состава или веса обновятся КБЖУ. Записей: {affected}. Вес порций не изменится.
+        При исправлении состава обновятся КБЖУ. Записей: {affected}. Вес порций не изменится.
       </small>}
       {error && <small role="alert">{error}</small>}
       <button className="primary submit" disabled={!ready}><Check /> Сохранить блюдо</button>

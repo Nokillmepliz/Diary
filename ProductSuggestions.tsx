@@ -14,7 +14,7 @@ export function ProductSuggestions({ id, matches, active, onPick }: {
             aria-describedby={p.recipe ? optionId + "-kind" : undefined}
             onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(p)}>
             <span id={optionId + "-label"}>{p.name}</span>
-            {p.recipe && <small id={optionId + "-kind"} className="suggestion-kind">Блюдо</small>}
+            {p.recipe && <small id={optionId + "-kind"} className="suggestion-kind dish-badge">Блюдо</small>}
           </button>
         );
       })}
