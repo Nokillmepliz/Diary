@@ -1007,6 +1007,10 @@ form .line {
   background: var(--accent);
   color: white;
 }
+.add-food-meal button {
+  min-width: 0;
+  padding-inline: 0.35rem;
+}
 .food-portion {
   margin: 0.6rem 0;
 }

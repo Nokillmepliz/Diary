@@ -431,3 +431,37 @@ test.describe("Питание на телефоне", () => {
     }
   });
 });
+
+test("Необязательный приём пищи применяется к целому черновику только при сохранении", async ({ page }) => {
+  await button(page, "Добавить").click();
+  const picker = page.getByRole("group", { name: "Приём пищи" });
+  const breakfast = button(picker, "Завтрак");
+  const lunch = button(picker, "Обед");
+  const dinner = button(picker, "Ужин");
+  const input = page.getByRole("combobox");
+  await expect(breakfast).toHaveAttribute("aria-pressed", "false");
+  await input.fill("Гречка 150, 2 яйца");
+  await lunch.click();
+  await expect(lunch).toHaveAttribute("aria-pressed", "true");
+  await breakfast.click();
+  await expect(lunch).toHaveAttribute("aria-pressed", "false");
+  await expect(breakfast).toHaveAttribute("aria-pressed", "true");
+  await expect(input).toBeVisible();
+  expect((await book(page)).days[today]?.food ?? []).toEqual([]);
+  await page.locator("form .submit").click();
+  await expect(names(meal(page, "Завтрак"))).toHaveText(["Гречка", "Яйцо"]);
+  expect((await book(page)).days[today].food.map(({ meal, g }) => [meal, g]))
+    .toEqual([["breakfast", 150], ["breakfast", 100]]);
+
+  await button(page, "Добавить").click();
+  await expect(breakfast).toHaveAttribute("aria-pressed", "false");
+  await dinner.click();
+  await dinner.click();
+  await expect(dinner).toHaveAttribute("aria-pressed", "false");
+  await input.fill("Овсянка 100");
+  await page.locator("form .submit").click();
+  await expect(names(meal(page, "Без группы"))).toHaveText(["Овсянка"]);
+  await page.reload();
+  await expect(names(meal(page, "Завтрак"))).toHaveText(["Гречка", "Яйцо"]);
+  await expect(page.locator("footer")).toContainText(require("../package.json").version);
+});

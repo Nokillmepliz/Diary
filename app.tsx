@@ -133,6 +133,9 @@ function StartDateField({ start, earliest }: { start: string; earliest: string }
 }
 
 type Theme = "light" | "dark";
+const addFoodMeals = [
+  ["breakfast", "Завтрак"], ["lunch", "Обед"], ["dinner", "Ужин"],
+] as const satisfies readonly (readonly [NonNullable<Item["meal"]>, string])[];
 
 function App() {
   const [theme, setTheme] = state<Theme>(() => document.documentElement.dataset.theme === "dark" ? "dark" : "light");
@@ -160,6 +163,7 @@ function App() {
     [creatingRecipe, createRecipe] = state(false),
     [editingPortion, editPortion] = state<string | null>(null),
     [items, list] = state<FoodDraft[]>([]),
+    [addFoodMeal, chooseAddFoodMeal] = state<Item["meal"]>(),
     [undoHistory, rememberUndo] = state<{ scope: string; days: Record<string, FoodUndo[]> }>({ scope: "", days: {} }),
     [undoNotice, setUndoNotice] = state<{ scope: string; date: string; text: string } | null>(null);
   const syncFromSettings = useRef(false);
@@ -305,9 +309,12 @@ function App() {
     });
     return true;
   }
-  function appendFood(portions: Item[], products = b.products) {
+  function appendFood(portions: Item[], products = b.products, meal?: Item["meal"]) {
     const lookup = productLookup(products);
-    const entries = portions.map((item) => newFoodEntry({ ...item, productId: lookup.identify(item) }));
+    const entries = portions.map((item) => {
+      const entry = newFoodEntry({ ...item, productId: lookup.identify(item) });
+      return meal ? { ...entry, meal } : entry;
+    });
     return saveFoodAction("add", d.food.concat(entries), undefined, products);
   }
   function removeFood(index: number) {
@@ -586,6 +593,7 @@ function App() {
               className="primary"
               onClick={() => {
                 list([]);
+                chooseAddFoodMeal(undefined);
                 show("food");
               }}
             >
@@ -714,7 +722,7 @@ function App() {
                   (item.mode === "custom" && !completeNutrition(item.v)) ||
                   (item.unit === "pieces" && !item.pieceWeight))) return;
                 const { food, products } = saveFood(items, b.products);
-                if (!appendFood(food, products)) return;
+                if (!appendFood(food, products, addFoodMeal)) return;
               } else {
                 let x = data.exercise.trim();
                 if (!x || d.names.includes(x)) return;
@@ -786,6 +794,14 @@ function App() {
             ) : modal === "food" ? (
               <>
                 <FoodInput days={b.days} custom={b.products} items={items} change={list} />
+                <div className="unit-switch add-food-meal" role="group" aria-label="Приём пищи">
+                  {addFoodMeals.map(([meal, label]) => (
+                    <button key={meal} type="button" aria-pressed={addFoodMeal === meal}
+                      onClick={() => chooseAddFoodMeal((previous) => previous === meal ? undefined : meal)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
                 {!items.length && (
                   <>
                     <p>Разделяйте продукты запятыми. Вес примерный, для круп и макарон — в готовом виде.</p>
