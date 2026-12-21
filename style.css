@@ -1078,19 +1078,19 @@ form h2 {
     --exercise-gap: 0.6rem;
   }
 }
-#food-list {
+.product-suggestions {
   border: 1px solid #dfe7dd;
   border-radius: 1.2rem;
   padding: 0.4rem;
   margin-top: -0.6rem;
 }
-#food-list button {
+.product-suggestions button {
   justify-content: flex-start;
   background: transparent;
   width: 100%;
 }
-#food-list [aria-selected="true"],
-#food-list button:hover {
+.product-suggestions [aria-selected="true"],
+.product-suggestions button:hover {
   background: #e2eee4;
   color: #244f3a;
 }
@@ -1194,7 +1194,7 @@ form h2 {
 }
 .recipe-card .recipe-row {
   display: grid;
-  align-items: center;
+  align-items: start;
   grid-template-columns: minmax(0, 1fr) 12rem auto;
   gap: .55rem;
   margin-bottom: .6rem;
@@ -1231,3 +1231,8 @@ form h2 {
 .recipe-yield label { margin-left: auto; white-space: nowrap; }
 .recipe-yield small { display: block; margin-top: .35rem; }
 .recipe-yield-toggle { margin: .55rem 0 0; }
+
+.ingredient-search { position: relative; min-width: 0; }
+.ingredient-search .product-suggestions { margin-top: .35rem; }
+.ingredient-search .product-suggestions button { text-align: left; justify-content: flex-start; }
+.recipe-product-missing { grid-column: 1 / -1; }

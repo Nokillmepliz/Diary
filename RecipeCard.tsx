@@ -1,6 +1,7 @@
-import React, { useId, useState } from "react";
+import React, { useState } from "react";
 import { Check, Plus, Sprout, X } from "lucide-react";
 import { foodSeparator } from "./food";
+import { IngredientSearch } from "./ProductSuggestions";
 import {
   cardId, catalog, completeNutrition, countPortion, nameTaken, productKey, recipeNutrition,
   type Product, type RecipeIngredient, type Unit,
@@ -12,14 +13,20 @@ const decimal = (value: string) => /^\d+([.,]\d+)?$/.test(value.trim())
 const show = (n: number) => n.toLocaleString("ru-RU", { maximumFractionDigits: 2 });
 const gramsText = (n: number) => String(Number(n.toFixed(6)));
 
-export function RecipeCard({ product, products, affected, onSave, onClose }: {
+type IngredientProductForm = React.ComponentType<{
+  product: null; products?: Product[]; initialName: string; error?: string;
+  onSave: (card: Product) => void; onClose: () => void;
+}>;
+
+export function RecipeCard({ product, products, affected, onSave, onClose, ProductForm, onAddProduct }: {
   product?: Product;
   products?: Product[];
   affected?: number;
   onSave: (card: Product) => boolean;
   onClose: () => void;
+  ProductForm: IngredientProductForm;
+  onAddProduct: (card: Product) => boolean;
 }) {
-  const listId = useId();
   const [name, setName] = useState(product?.name ?? "");
   // Старые рецепты уже содержат введённый вручную вес. Не заменяем его при открытии.
   const [manualWeight, setManualWeight] = useState(
@@ -31,6 +38,8 @@ export function RecipeCard({ product, products, affected, onSave, onClose }: {
     name: p.name, amount: String(p.pieces ?? p.g), unit: p.pieces ? "pieces" : "grams", saved: p,
   })) ?? [{ name: "", amount: "", unit: "grams" }]);
   const [error, setError] = useState("");
+  const [adding, setAdding] = useState<number | null>(null);
+  const [productError, setProductError] = useState("");
   const choices = new Map([...catalog(products)].filter(([, p]) => !p.recipe && completeNutrition(p.v)));
   const picked = rows.map(({ name, saved }) => {
     const current = choices.get(productKey(name));
@@ -84,6 +93,17 @@ export function RecipeCard({ product, products, affected, onSave, onClose }: {
     if (!manualWeight) setWeight(ingredientWeight > 0 ? gramsText(ingredientWeight) : "");
     setManualWeight(!manualWeight);
   }
+  if (adding != null) return <ProductForm product={null} products={products}
+    initialName={rows[adding].name.trim()} error={productError} onClose={() => setAdding(null)}
+    onSave={(card) => {
+      if (!onAddProduct(card)) {
+        setProductError("Не удалось сохранить продукт. Проверьте хранилище браузера.");
+        return;
+      }
+      patch(adding, { name: card.name, saved: undefined });
+      setAdding(null);
+    }} />;
+
   return (
     <form className="recipe-card" onKeyDown={(e) => {
       if (e.key === "Escape") { e.preventDefault(); onClose(); }
@@ -107,17 +127,17 @@ export function RecipeCard({ product, products, affected, onSave, onClose }: {
       {nameError && <small role="alert">{nameError}</small>}
       <fieldset className="recipe-ingredients">
         <legend>Ингредиенты</legend>
-        <datalist id={listId}>
-          {[...choices.values()].map((p) => <option key={cardId(p)} value={p.name} />)}
-        </datalist>
         {rows.map((row, i) => (
           <div className="recipe-row" key={i}>
-            <input list={listId} autoComplete="off" aria-label={"Ингредиент " + (i + 1)}
-              placeholder="Название продукта" value={row.name}
-              onChange={(e) => {
-                const next = e.target.value;
+            <IngredientSearch index={i} name={row.name} products={choices}
+              onChange={(next) => {
                 const same = productKey(next) === productKey(row.name);
                 patch(i, same ? { name: next } : { name: next, saved: undefined,
+                  unit: "grams", amount: row.unit === "pieces" ? "" : row.amount });
+              }}
+              onPick={(p) => {
+                const same = productKey(p.name) === productKey(row.name);
+                patch(i, same ? { name: p.name } : { name: p.name, saved: undefined,
                   unit: "grams", amount: row.unit === "pieces" ? "" : row.amount });
               }} />
             <div className="recipe-quantity">
@@ -138,8 +158,15 @@ export function RecipeCard({ product, products, affected, onSave, onClose }: {
                 setInexact(null);
                 setRows(rows.filter((_, j) => i !== j));
               }}><X /></button>
-            {row.name.trim() && !picked[i].ingredient &&
-              <small>Выберите продукт из базы. Если его нет, сначала создайте новый продукт.</small>}
+            {row.name.trim() && !picked[i].ingredient && (
+              <div className="recipe-product-missing">
+                {nameTaken(row.name, products) ?
+                  <small>Выберите продукт из подсказок. Готовые блюда не добавляются как ингредиенты.</small> :
+                  <button type="button" onClick={() => { setProductError(""); setAdding(i); }}>
+                    <Plus /> Создать продукт
+                  </button>}
+              </div>
+            )}
             {row.unit === "pieces" && !ingredients[i] && row.amount.trim() &&
               <small>Введите целое количество штук.</small>}
             {row.unit === "pieces" && ingredients[i] && <small>По весу: {show(ingredients[i]!.g)} г</small>}

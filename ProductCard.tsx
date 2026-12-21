@@ -100,15 +100,16 @@ export function UnitFields({ name, unit, weight, onChange }: {
   );
 }
 
-export function ProductCard({ product, products, onSave, onClose, affected, error }: {
+export function ProductCard({ product, products, onSave, onClose, affected, error, initialName }: {
   product: Product | null;
   products?: Product[];
   affected?: number | null;
   error?: string;
+  initialName?: string;
   onSave: (card: Product) => void;
   onClose: () => void;
 }) {
-  const [name, rename] = state(product?.name ?? "");
+  const [name, rename] = state(product?.name ?? initialName ?? "");
   const [unit, setUnit] = state<Unit>(product?.unit ?? "grams");
   const [weight, setWeight] = state(product?.pieceWeight ?? 0);
   const [values, setValues] = state<Nutrition>(() => ({
@@ -249,7 +250,10 @@ export function EditablePortion({ item, portion, onChange }: {
   );
 }
 
-type ProductEdit = { product: Product; products?: Product[]; count: number; save: (card: Product) => boolean };
+type ProductEdit = {
+  product: Product; products?: Product[]; count: number;
+  save: (card: Product) => boolean; addProduct: (card: Product) => boolean;
+};
 
 export function ProductEditor({ edit, fallback, onClose, onSaved }: {
   edit?: ProductEdit | null;
@@ -259,7 +263,8 @@ export function ProductEditor({ edit, fallback, onClose, onSaved }: {
 }) {
   const [error, setError] = state("");
   if (edit?.product.recipe) return <RecipeCard product={edit.product} products={edit.products}
-    affected={edit.count} onClose={onClose} onSave={(card) => {
+    affected={edit.count} onClose={onClose} ProductForm={ProductCard} onAddProduct={edit.addProduct}
+    onSave={(card) => {
       if (!edit.save(card)) return false;
       onSaved?.(card);
       return true;

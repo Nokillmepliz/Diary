@@ -19,6 +19,7 @@ import {
   Cloud, CloudCheck, CloudOff, CloudAlert, CloudUpload, LoaderCircle,
 } from "lucide-react";
 import { newFoodEntry, total, type Item } from "./food";
+import { ProductSuggestions } from "./ProductSuggestions";
 import { RecipeCard } from "./RecipeCard";
 import { RepeatFood } from "./RepeatFood";
 import { productHistory, productLookup } from "./productHistory";
@@ -277,7 +278,7 @@ function App() {
     if (!history) return;
     const { product, count, correctedDays } = history;
     return {
-      product, count, products: b.products,
+      product, count, products: b.products, addProduct: saveIngredientProduct,
       save(card: Product) {
         const next = {
           ...b, products: upsertProduct(b.products, card),
@@ -290,6 +291,12 @@ function App() {
         return true;
       },
     };
+  }
+  function saveIngredientProduct(card: Product) {
+    const saved = persist({ ...b, products: upsertProduct(b.products, card) });
+    if (!saved) return false;
+    set(saved);
+    return true;
   }
   function createProduct(card: Product) {
     const products = upsertProduct(b.products, card);
@@ -529,7 +536,8 @@ function App() {
         <RepeatFood destination={date} days={b.days} onConfirm={appendFood} onClose={() => show("")} />
       ) : creatingRecipe ? (
         <div className="shade">
-          <RecipeCard products={b.products} onClose={() => createRecipe(false)} onSave={saveRecipe} />
+          <RecipeCard products={b.products} onClose={() => createRecipe(false)} onSave={saveRecipe}
+            ProductForm={ProductCard} onAddProduct={saveIngredientProduct} />
         </div>
       ) : product !== undefined ? (
         <div className="shade">
@@ -776,7 +784,7 @@ function FoodInput({
         aria-autocomplete="list"
         aria-expanded={!!matches.length}
         aria-controls="food-list"
-        aria-activedescendant={matches.length ? "food-" + index : undefined}
+        aria-activedescendant={matches.length ? "food-list-" + index : undefined}
         autoComplete="off"
         autoFocus
         required
@@ -806,22 +814,7 @@ function FoodInput({
           } else if (e.key === "Escape") search(null);
         }}
       />
-      <div id="food-list" role="listbox" hidden={!matches.length}>
-        {matches.map((x, i) => (
-          <button
-            type="button"
-            tabIndex={-1}
-            key={x.name}
-            id={"food-" + i}
-            role="option"
-            aria-selected={index === i}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => choose(x)}
-          >
-            {x.name}
-          </button>
-        ))}
-      </div>
+      <ProductSuggestions id="food-list" matches={matches} active={index} onPick={choose} />
     </>
   );
 }

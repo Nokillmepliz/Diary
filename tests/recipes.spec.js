@@ -189,3 +189,66 @@ test("Неточный перевод не теряет граммы, штуки
   await expect(count).toHaveValue("2");
   await expect(page.getByText("Этот вес не переводится в целое число штук.")).toHaveCount(0);
 });
+
+test("Подсказки ингредиента используют общий список и не предлагают готовые блюда", async ({ page }) => {
+  await saveRecipe(page);
+  await page.locator("form h2 button").click();
+  await addFood(page);
+  await food(page).fill("Макар");
+  await expect(page.getByRole("listbox")).toHaveClass("product-suggestions");
+  await expect(page.getByRole("option", { name: "Макароны с сыром" })).toBeVisible();
+  await food(page).fill("");
+  await openRecipe(page);
+  const ingredient = page.getByRole("combobox", { name: "Ингредиент 1" });
+  await ingredient.fill("Макар");
+  await expect(page.getByRole("listbox")).toHaveClass("product-suggestions");
+  await expect(page.getByRole("option", { name: "Макароны", exact: true })).toBeVisible();
+  await expect(page.getByRole("option", { name: "Макароны с сыром" })).toHaveCount(0);
+  await ingredient.press("Enter");
+  await expect(ingredient).toHaveValue("Макароны");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+});
+
+test("Новый продукт создаётся из рецепта без потери названия, состава и веса", async ({ page }) => {
+  await openRecipe(page);
+  await page.getByLabel("Название блюда").fill("Мой салат");
+  await page.getByLabel("Ингредиент 1", { exact: true }).fill("Огурец");
+  await page.getByLabel("Вес ингредиента 1, г").fill("100");
+  await page.getByRole("button", { name: "Ингредиент", exact: true }).click();
+  const ingredient = page.getByLabel("Ингредиент 2", { exact: true });
+  await ingredient.fill("Груд");
+  await expect(page.getByRole("option", { name: "Грудка", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Создать продукт" }).click();
+  await expect(page.getByLabel("Название", { exact: true })).toHaveValue("Груд");
+  await page.getByRole("button", { name: "Закрыть карточку" }).click();
+  await ingredient.fill("Грудка варёная");
+  await page.getByLabel("Вес ингредиента 2, г").fill("150");
+  await page.getByRole("button", { name: "Указать вес после готовки" }).click();
+  await page.getByLabel("Вес готового блюда, г").fill("225");
+  await page.getByRole("button", { name: "Создать продукт" }).click();
+  await expect(page.getByLabel("Название", { exact: true })).toHaveValue("Грудка варёная");
+  await page.getByRole("button", { name: "Закрыть карточку" }).click();
+  await expect(page.getByLabel("Ингредиент 2", { exact: true })).toHaveValue("Грудка варёная");
+  await expect(page.getByLabel("Вес готового блюда, г")).toHaveValue("225");
+  await page.getByRole("button", { name: "Создать продукт" }).click();
+  await page.getByLabel("Белки", { exact: true }).fill("30");
+  await page.getByLabel("Жиры", { exact: true }).fill("3");
+  await page.getByLabel("Углеводы", { exact: true }).fill("0");
+  await page.getByRole("button", { name: "Сохранить продукт" }).click();
+  await expect(page.getByLabel("Название блюда")).toHaveValue("Мой салат");
+  await expect(page.getByLabel("Ингредиент 1", { exact: true })).toHaveValue("Огурец");
+  await expect(page.getByLabel("Ингредиент 2", { exact: true })).toHaveValue("Грудка варёная");
+  await expect(page.getByLabel("Вес ингредиента 2, г")).toHaveValue("150");
+  await expect(page.getByLabel("Вес готового блюда, г")).toHaveValue("225");
+  await page.getByRole("button", { name: "Сохранить блюдо" }).click();
+  const data = await book(page);
+  expect(data.products).toMatchObject([
+    { name: "Грудка варёная", v: [147, 30, 3, 0] },
+    { name: "Мой салат", recipe: { cookedWeight: 225,
+      ingredients: [{ name: "Огурец", g: 100 }, { name: "Грудка варёная", g: 150 }] } },
+  ]);
+  await page.reload();
+  await addFood(page);
+  await food(page).fill("Грудка вар");
+  await expect(page.getByRole("option", { name: "Грудка варёная" })).toBeVisible();
+});
