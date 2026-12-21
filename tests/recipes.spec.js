@@ -17,6 +17,7 @@ async function fillRecipe(page, name = "Макароны с сыром") {
   await page.getByRole("button", { name: "Ингредиент", exact: true }).click();
   await page.getByLabel("Ингредиент 2", { exact: true }).fill("Сыр");
   await page.getByLabel("Вес ингредиента 2, г").fill("50");
+  await page.getByRole("button", { name: "Указать вес после готовки" }).click();
   await page.getByLabel("Вес готового блюда, г").fill("300");
 }
 async function saveRecipe(page) {
@@ -107,11 +108,10 @@ test("Яйца в штуках дают тот же КБЖУ, что их вес
   await expect(unit).toHaveValue("grams");
   await unit.selectOption("pieces");
   const pieces = page.getByLabel("Количество ингредиента 1, шт.");
-  await page.getByLabel("Вес готового блюда, г").fill("100");
   await pieces.fill("1.5");
   await expect(page.getByRole("button", { name: "Сохранить блюдо" })).toBeDisabled();
   await pieces.fill("2");
-  await expect(page.locator("form.recipe-card").getByRole("status")).toContainText("155 ккал");
+  await expect(page.locator(".recipe-nutrition")).toContainText("155 ккал");
   await unit.selectOption("grams");
   await expect(page.getByLabel("Вес ингредиента 1, г")).toHaveValue("100");
   await unit.selectOption("pieces");
@@ -129,4 +129,63 @@ test("Яйца в штуках дают тот же КБЖУ, что их вес
   await page.getByLabel("Ингредиент 1", { exact: true }).fill("Рис");
   await expect(unit).toHaveCount(0);
   await expect(page.getByLabel("Вес ингредиента 1, г")).toHaveValue("");
+});
+
+test("Вес блюда складывается сразу; фактический вес остаётся ручным до сброса", async ({ page }) => {
+  await openRecipe(page);
+  await page.getByLabel("Название блюда").fill("Салат на вечер");
+  await page.getByLabel("Ингредиент 1", { exact: true }).fill("Огурец");
+  await page.getByLabel("Вес ингредиента 1, г").fill("200");
+  const totalWeight = page.locator("output[aria-label='Вес готового блюда']");
+  await expect(totalWeight).toHaveText("200 г");
+  await expect(page.getByRole("button", { name: "Сохранить блюдо" })).toBeEnabled();
+  await page.getByRole("button", { name: "Ингредиент", exact: true }).click();
+  await expect(totalWeight).toHaveText("200 г");
+  await page.getByLabel("Ингредиент 2", { exact: true }).fill("Помидор");
+  await page.getByLabel("Вес ингредиента 2, г").fill("100");
+  await expect(totalWeight).toHaveText("300 г");
+  await page.getByRole("button", { name: "Указать вес после готовки" }).click();
+  const manual = page.getByLabel("Вес готового блюда, г");
+  await expect(manual).toHaveValue("300");
+  await manual.fill("250");
+  await page.getByLabel("Вес ингредиента 2, г").fill("150");
+  await expect(manual).toHaveValue("250");
+  await page.getByRole("button", { name: "Сохранить блюдо" }).click();
+  expect((await book(page)).products[0].recipe).toMatchObject({ cookedWeight: 250, weightMode: "manual" });
+  await page.reload();
+  await addFood(page);
+  await food(page).fill("Салат на вечер");
+  await page.getByRole("button", { name: "Настроить продукт Салат на вечер" }).click();
+  await expect(manual).toHaveValue("250");
+  await page.getByRole("button", { name: "Считать по ингредиентам" }).click();
+  await expect(totalWeight).toHaveText("350 г");
+  await page.getByRole("button", { name: "Сохранить блюдо" }).click();
+  expect((await book(page)).products[0].recipe).toMatchObject({ cookedWeight: 350, weightMode: "auto" });
+  await page.getByRole("button", { name: "Настроить продукт Салат на вечер" }).click();
+  await page.getByLabel("Вес ингредиента 2, г").fill("100");
+  await expect(totalWeight).toHaveText("300 г");
+});
+
+test("Неточный перевод не теряет граммы, штуки можно выбрать явным действием", async ({ page }) => {
+  await openRecipe(page);
+  await page.getByLabel("Название блюда").fill("Яичница");
+  await page.getByLabel("Ингредиент 1", { exact: true }).fill("Яйцо");
+  const grams = page.getByLabel("Вес ингредиента 1, г");
+  const unit = page.getByLabel("Единица ингредиента 1");
+  const count = page.getByLabel("Количество ингредиента 1, шт.");
+  const totalWeight = page.locator("output[aria-label='Вес готового блюда']");
+  await grams.fill("2");
+  await expect(totalWeight).toHaveText("2 г");
+  await unit.selectOption("pieces");
+  await expect(unit).toHaveValue("grams");
+  await expect(grams).toHaveValue("2");
+  await expect(totalWeight).toHaveText("2 г");
+  await page.getByRole("button", { name: "Записать как 2 шт. (100 г)" }).click();
+  await expect(count).toHaveValue("2");
+  await expect(totalWeight).toHaveText("100 г");
+  await unit.selectOption("grams");
+  await expect(grams).toHaveValue("100");
+  await unit.selectOption("pieces");
+  await expect(count).toHaveValue("2");
+  await expect(page.getByText("Этот вес не переводится в целое число штук.")).toHaveCount(0);
 });

@@ -43,6 +43,7 @@ const isDate = (v: unknown): v is string => {
 
 function isRecipe(v: unknown) {
   return isObject(v) && isNumber(v.cookedWeight) && v.cookedWeight >= 0.1 &&
+    optional(v.weightMode, (mode) => mode === "auto" || mode === "manual") &&
     Array.isArray(v.ingredients) && v.ingredients.length > 0 && v.ingredients.every((p) =>
       isObject(p) && isText(p.name) && !!p.name.trim() && isNumber(p.g) && p.g >= 0.1 &&
       isNutrition(p.v) && (p.v as number[]).length === 4 &&

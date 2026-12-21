@@ -1224,3 +1224,10 @@ form h2 {
   font: inherit;
 }
 .recipe-quantity span { padding-left: .5rem; }
+
+.recipe-unit-hint { grid-column: 1 / -1; }
+.recipe-unit-hint button { margin-top: .45rem; }
+.recipe-yield output { margin-left: auto; font-weight: 600; }
+.recipe-yield label { margin-left: auto; white-space: nowrap; }
+.recipe-yield small { display: block; margin-top: .35rem; }
+.recipe-yield-toggle { margin: .55rem 0 0; }

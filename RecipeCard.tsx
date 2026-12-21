@@ -10,6 +10,7 @@ type IngredientDraft = { name: string; amount: string; unit: Unit; saved?: Recip
 const decimal = (value: string) => /^\d+([.,]\d+)?$/.test(value.trim())
   ? Number(value.trim().replace(",", ".")) : NaN;
 const show = (n: number) => n.toLocaleString("ru-RU", { maximumFractionDigits: 2 });
+const gramsText = (n: number) => String(Number(n.toFixed(6)));
 
 export function RecipeCard({ product, products, affected, onSave, onClose }: {
   product?: Product;
@@ -20,7 +21,12 @@ export function RecipeCard({ product, products, affected, onSave, onClose }: {
 }) {
   const listId = useId();
   const [name, setName] = useState(product?.name ?? "");
-  const [weight, setWeight] = useState(product?.recipe ? String(product.recipe.cookedWeight) : "");
+  // Старые рецепты уже содержат введённый вручную вес. Не заменяем его при открытии.
+  const [manualWeight, setManualWeight] = useState(
+    !!product?.recipe && product.recipe.weightMode !== "auto",
+  );
+  const [weight, setWeight] = useState(product?.recipe ? gramsText(product.recipe.cookedWeight) : "");
+  const [inexact, setInexact] = useState<number | null>(null);
   const [rows, setRows] = useState<IngredientDraft[]>(() => product?.recipe?.ingredients.map((p) => ({
     name: p.name, amount: String(p.pieces ?? p.g), unit: p.pieces ? "pieces" : "grams", saved: p,
   })) ?? [{ name: "", amount: "", unit: "grams" }]);
@@ -41,13 +47,16 @@ export function RecipeCard({ product, products, affected, onSave, onClose }: {
     if (!Number.isInteger(n) || n <= 0 || !weight) return;
     return countPortion(portion, n, weight);
   });
-  const cookedWeight = decimal(weight);
+  const ingredientWeight = Number(gramsText(ingredients.reduce((sum, part) =>
+    sum + (part && Number.isFinite(part.g) && part.g >= 0.1 ? part.g : 0), 0)));
+  const cookedWeight = manualWeight ? decimal(weight) : ingredientWeight;
   const v = ingredients.every((p): p is RecipeIngredient => !!p) ? recipeNutrition(ingredients, cookedWeight) : null;
   const nameError = !name.trim() ? "" : nameTaken(name, products, product)
     ? "Такое название уже есть в справочнике."
     : foodSeparator.test(name) ? "Введите одно название без разделителей списка." : "";
   const ready = !!name.trim() && !nameError && !!v;
   function patch(index: number, change: Partial<IngredientDraft>) {
+    setInexact(null);
     setRows(rows.map((row, i) => i === index ? { ...row, ...change } : row));
   }
   function changeUnit(index: number, unit: Unit) {
@@ -55,11 +64,25 @@ export function RecipeCard({ product, products, affected, onSave, onClose }: {
     if (unit === row.unit) return;
     const weight = picked[index].weight;
     const amount = decimal(row.amount);
-    const n = unit === "pieces" ? amount / weight : amount * weight;
-    const whole = Math.round(n);
-    const valid = Number.isFinite(n) && n > 0 &&
-      (unit === "grams" || Math.abs(n - whole) < 1e-8);
-    patch(index, { unit, amount: !valid ? "" : String(unit === "pieces" ? whole : Number(n.toFixed(6))) });
+    if (!(Number.isFinite(amount) && amount > 0)) {
+      patch(index, { unit });
+      return;
+    }
+    if (unit === "pieces") {
+      const parts = amount / weight;
+      const whole = Math.round(parts);
+      if (whole <= 0 || Math.abs(parts - whole) >= 1e-8) {
+        setInexact(index);
+        return;
+      }
+      patch(index, { unit, amount: String(whole) });
+    } else {
+      patch(index, { unit, amount: Number.isInteger(amount) ? gramsText(amount * weight) : row.amount });
+    }
+  }
+  function toggleManual() {
+    if (!manualWeight) setWeight(ingredientWeight > 0 ? gramsText(ingredientWeight) : "");
+    setManualWeight(!manualWeight);
   }
   return (
     <form className="recipe-card" onKeyDown={(e) => {
@@ -69,7 +92,7 @@ export function RecipeCard({ product, products, affected, onSave, onClose }: {
       if (!ready || !ingredients.every((p): p is RecipeIngredient => !!p)) return;
       const card: Product = {
         id: product ? cardId(product) : crypto.randomUUID(), name: name.trim(), unit: "grams", v,
-        recipe: { cookedWeight, ingredients },
+        recipe: { cookedWeight, ingredients, weightMode: manualWeight ? "manual" : "auto" },
       };
       if (onSave(card)) onClose();
       else setError("Не удалось сохранить блюдо. Проверьте хранилище браузера.");
@@ -111,22 +134,50 @@ export function RecipeCard({ product, products, affected, onSave, onClose }: {
               ) : <span aria-hidden="true">г</span>}
             </div>
             <button type="button" aria-label={"Убрать ингредиент " + (i + 1)} disabled={rows.length === 1}
-              onClick={() => setRows(rows.filter((_, j) => i !== j))}><X /></button>
+              onClick={() => {
+                setInexact(null);
+                setRows(rows.filter((_, j) => i !== j));
+              }}><X /></button>
             {row.name.trim() && !picked[i].ingredient &&
               <small>Выберите продукт из базы. Если его нет, сначала создайте новый продукт.</small>}
             {row.unit === "pieces" && !ingredients[i] && row.amount.trim() &&
               <small>Введите целое количество штук.</small>}
+            {row.unit === "pieces" && ingredients[i] && <small>По весу: {show(ingredients[i]!.g)} г</small>}
+            {inexact === i && (
+              <div className="recipe-unit-hint">
+                <small role="status">Этот вес не переводится в целое число штук.</small>
+                {Number.isInteger(decimal(row.amount)) && decimal(row.amount) > 0 &&
+                  <button type="button" onClick={() => patch(i, { unit: "pieces" })}>
+                    Записать как {show(decimal(row.amount))} шт. ({show(decimal(row.amount) * picked[i].weight)} г)
+                  </button>}
+              </div>
+            )}
           </div>
         ))}
         <button type="button" onClick={() => setRows([...rows, { name: "", amount: "", unit: "grams" }])}>
           <Plus /> Ингредиент
         </button>
       </fieldset>
-      <label className="line recipe-weight">Вес готового блюда
-        <input aria-label="Вес готового блюда, г" inputMode="decimal"
-          placeholder="г" value={weight} onChange={(e) => setWeight(e.target.value)} /> г
-      </label>
-      {v && <small role="status">
+      <div className="recipe-yield">
+        <div className="line recipe-weight">
+          <span>Вес готового блюда</span>
+          {manualWeight ? (
+            <label>
+              <input aria-label="Вес готового блюда, г" inputMode="decimal"
+                placeholder="г" value={weight} onChange={(e) => setWeight(e.target.value)} /> г
+            </label>
+          ) : (
+            <output aria-label="Вес готового блюда" aria-live="polite">
+              {ingredientWeight > 0 ? show(ingredientWeight) + " г" : "—"}
+            </output>
+          )}
+        </div>
+        {manualWeight && <small>Сумма ингредиентов: {show(ingredientWeight)} г</small>}
+        <button type="button" className="recipe-yield-toggle" onClick={toggleManual}>
+          {manualWeight ? "Считать по ингредиентам" : "Указать вес после готовки"}
+        </button>
+      </div>
+      {v && <small className="recipe-nutrition">
         На 100 г: {show(v[0])} ккал · Б {show(v[1])} · Ж {show(v[2])} · У {show(v[3])} г
       </small>}
       {affected != null && affected > 0 && <small>
