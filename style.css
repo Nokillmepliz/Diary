@@ -1195,7 +1195,7 @@ form h2 {
 .recipe-card .recipe-row {
   display: grid;
   align-items: center;
-  grid-template-columns: minmax(0, 1fr) 7rem auto;
+  grid-template-columns: minmax(0, 1fr) 12rem auto;
   gap: .55rem;
   margin-bottom: .6rem;
 }
@@ -1206,3 +1206,21 @@ form h2 {
 .recipe-row small { grid-column: 1 / -1; }
 .recipe-card .recipe-weight input { width: 8rem; }
 .recipe-card > small { display: block; margin: .8rem 0; }
+
+.recipe-quantity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5.4rem;
+  align-items: center;
+  gap: .35rem;
+}
+.recipe-quantity select {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid #dfe6dc;
+  border-radius: .7rem;
+  padding: .45rem .3rem;
+  background: #fffefa;
+  color: inherit;
+  font: inherit;
+}
+.recipe-quantity span { padding-left: .5rem; }

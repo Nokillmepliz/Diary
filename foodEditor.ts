@@ -1,7 +1,9 @@
 import { eggWeight, foodSeparator, parseItem, readAmount, servingGrams, type Item } from "./food";
 
 export type Unit = "grams" | "pieces";
-export type RecipeIngredient = { name: string; g: number; v: number[] };
+export type RecipeIngredient = {
+  name: string; g: number; v: number[]; pieces?: number; pieceWeight?: number;
+};
 export type Recipe = { cookedWeight: number; ingredients: RecipeIngredient[] };
 export type Product = {
   id?: string; name: string; v: number[]; unit?: Unit; pieceWeight?: number; recipe?: Recipe;

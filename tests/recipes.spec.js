@@ -98,3 +98,35 @@ test("Карточка блюда сохраняет состав и испра�
   expect(item.v[0]).toBe(190);
   expect(data.products[0].recipe.cookedWeight).toBe(250);
 });
+
+test("Яйца в штуках дают тот же КБЖУ, что их вес, и выбор переживает перезагрузку", async ({ page }) => {
+  await openRecipe(page);
+  await page.getByLabel("Название блюда").fill("Домашний омлет");
+  await page.getByLabel("Ингредиент 1", { exact: true }).fill("Яйцо");
+  const unit = page.getByLabel("Единица ингредиента 1");
+  await expect(unit).toHaveValue("grams");
+  await unit.selectOption("pieces");
+  const pieces = page.getByLabel("Количество ингредиента 1, шт.");
+  await page.getByLabel("Вес готового блюда, г").fill("100");
+  await pieces.fill("1.5");
+  await expect(page.getByRole("button", { name: "Сохранить блюдо" })).toBeDisabled();
+  await pieces.fill("2");
+  await expect(page.locator("form.recipe-card").getByRole("status")).toContainText("155 ккал");
+  await unit.selectOption("grams");
+  await expect(page.getByLabel("Вес ингредиента 1, г")).toHaveValue("100");
+  await unit.selectOption("pieces");
+  await expect(pieces).toHaveValue("2");
+  await page.getByRole("button", { name: "Сохранить блюдо" }).click();
+  expect((await book(page)).products[0].recipe.ingredients[0]).toMatchObject({
+    name: "Яйцо", pieces: 2, pieceWeight: 50, g: 100,
+  });
+  await page.reload();
+  await addFood(page);
+  await food(page).fill("Домашний омлет");
+  await page.getByRole("button", { name: "Настроить продукт Домашний омлет" }).click();
+  await expect(unit).toHaveValue("pieces");
+  await expect(pieces).toHaveValue("2");
+  await page.getByLabel("Ингредиент 1", { exact: true }).fill("Рис");
+  await expect(unit).toHaveCount(0);
+  await expect(page.getByLabel("Вес ингредиента 1, г")).toHaveValue("");
+});
