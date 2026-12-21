@@ -378,7 +378,7 @@ test.describe("Питание на телефоне", () => {
     }
   });
 
-  test("Перенос пальцем и обычная прокрутка вне ручки", async ({ page, browserName }) => {
+  test("Перенос после удержания и прокрутка без удержания, в том числе с ручки", async ({ page, browserName }) => {
     test.skip(browserName !== "chromium", "Для непрерывного движения пальца используется Chromium CDP");
     await add(page, "Творог, 3 яйца, Овсянка, Гречка, Яблоко");
     const before = await book(page);
@@ -399,9 +399,21 @@ test.describe("Питание на телефоне", () => {
       await expect(page.getByRole("dialog")).toHaveCount(0);
       const handle = grip(page);
       await handle.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      const fast = await handle.boundingBox();
+      const gripScroll = await page.evaluate(() => window.scrollY);
+      await touch("touchStart", fast.x + 14, fast.y + 16);
+      for (let step = 1; step <= 5; step++) await touch("touchMove", fast.x + 14, fast.y + 16 - step * 18);
+      await touch("touchEnd");
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(gripScroll);
+      await expect(page.locator(".meal-ghost")).toHaveCount(0);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      expect(await book(page)).toEqual(before);
+      await handle.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await page.waitForTimeout(500);
+      await handle.evaluate((el) => el.scrollIntoView({ block: "center" }));
       const pos = await handle.boundingBox();
       await touch("touchStart", pos.x + 14, pos.y + 16);
-      await touch("touchMove", pos.x + 14, pos.y - 12);
+      await expect(page.locator(".meal-ghost")).toBeVisible();
       await expect(meals(page)).toHaveCount(4);
       const target = meal(page, "Завтрак");
       const box = await target.boundingBox();

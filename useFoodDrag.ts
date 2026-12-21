@@ -7,8 +7,11 @@ type Point = { id: string; x: number; y: number };
 type Gesture = Point & {
   pointer: number; startX: number; startY: number;
   handle: HTMLButtonElement; top: number;
+  touch: boolean; ready: boolean; moved: boolean; timer?: number;
 };
 type Preview = Point & { target?: Destination; before?: string };
+const touchHoldMs = 320;
+const touchSlop = 8;
 
 // Слот считаем без переносимой строки. Пунктир не занимает места в раскладке.
 function locate(list: HTMLElement, { id, x, y }: Point): Preview {
@@ -35,16 +38,67 @@ export function useFoodDrag(move: (id: string, target: Destination) => void) {
   const list = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
   const dragged = useRef(false);
+  const latestMove = useRef(move);
+  useLayoutEffect(() => { latestMove.current = move; });
   const [preview, show] = useState<Preview | null>(null);
   const active = !!preview;
 
   function cancel() {
+    window.clearTimeout(gesture.current?.timer);
     gesture.current = null;
     show(null);
   }
   function refresh() {
     if (gesture.current && list.current) show(locate(list.current, gesture.current));
   }
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (!element) return;
+    // Let the browser scroll until a stationary hold wins. A native non-passive
+    // listener can prevent the first post-hold movement from starting a scroll.
+    function touchMove(event: TouchEvent) {
+      if (event.touches.length !== 1) { cancel(); return; }
+      const current=gesture.current;
+      if (!current?.touch || !current.ready) return;
+      if (event.cancelable) event.preventDefault();
+      const {clientX:x,clientY:y}=event.touches[0];
+      current.x=x;
+      current.y=y;
+      if (Math.hypot(x-current.startX,y-current.startY) >= 5) current.moved=true;
+      refresh();
+    }
+    function touchEnd(event: TouchEvent) {
+      const current=gesture.current;
+      if (!current?.touch) return;
+      const point=event.changedTouches[0];
+      cancel();
+      if (!current.moved || !point || !list.current) return;
+      const {target}=locate(list.current,{id:current.id,x:point.clientX,y:point.clientY});
+      if (target) latestMove.current(current.id,target);
+    }
+    function touchCancel() {
+      if (gesture.current?.touch) cancel();
+    }
+    function touchStart(event: TouchEvent) { if (event.touches.length > 1) cancel(); }
+    function onHidden() { if (document.hidden) cancel(); }
+    element.addEventListener("touchmove", touchMove, { passive:false });
+    element.addEventListener("touchend", touchEnd);
+    element.addEventListener("touchcancel", touchCancel);
+    window.addEventListener("touchstart", touchStart, { passive:true });
+    window.addEventListener("blur", cancel);
+    document.addEventListener("visibilitychange", onHidden);
+    return () => {
+      element.removeEventListener("touchmove", touchMove);
+      element.removeEventListener("touchend", touchEnd);
+      element.removeEventListener("touchcancel", touchCancel);
+      window.removeEventListener("touchstart", touchStart);
+      window.removeEventListener("blur", cancel);
+      document.removeEventListener("visibilitychange", onHidden);
+      window.clearTimeout(gesture.current?.timer);
+      gesture.current = null;
+    };
+  }, []);
+
   useLayoutEffect(() => {
     const start = gesture.current;
     if (!active || !start) return;
@@ -84,31 +138,57 @@ export function useFoodDrag(move: (id: string, target: Destination) => void) {
     return {
       onPointerDown(e: PointerEvent<HTMLButtonElement>) {
         if (!e.isPrimary || e.button !== 0 || gesture.current) return;
-        e.currentTarget.setPointerCapture(e.pointerId);
+        const touch=e.pointerType === "touch";
+        if (!touch) e.currentTarget.setPointerCapture(e.pointerId);
         dragged.current = false;
-        gesture.current = {
+        const current: Gesture = {
           id, pointer: e.pointerId, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY,
           handle: e.currentTarget, top: e.currentTarget.getBoundingClientRect().top,
+          touch, ready: !touch, moved: false,
         };
+        gesture.current = current;
+        if (touch) current.timer=window.setTimeout(() => {
+          if (gesture.current !== current) return;
+          current.ready = true;
+          dragged.current = true;
+          refresh();
+        }, touchHoldMs);
       },
       onPointerMove(e: PointerEvent<HTMLButtonElement>) {
         const current = gesture.current;
         if (current?.pointer !== e.pointerId) return;
         current.x = e.clientX;
         current.y = e.clientY;
-        if (!dragged.current && Math.hypot(current.x - current.startX, current.y - current.startY) < 5) return;
+        const distance=Math.hypot(current.x-current.startX,current.y-current.startY);
+        if (!current.ready) {
+          if (distance >= touchSlop) {
+            dragged.current = true;
+            cancel();
+          }
+          return;
+        }
+        if (current.touch || (!current.moved && distance < 5)) return;
+        current.moved = true;
         dragged.current = true;
         refresh();
       },
       onPointerUp(e: PointerEvent<HTMLButtonElement>) {
-        if (gesture.current?.pointer !== e.pointerId) return;
+        const current=gesture.current;
+        if (current?.pointer !== e.pointerId || current.touch) return;
         cancel();
-        if (!dragged.current || !list.current) return;
+        if (!current.moved || !list.current) return;
         const { target } = locate(list.current, { id, x: e.clientX, y: e.clientY });
         if (target) move(id, target);
       },
-      onPointerCancel: cancel,
-      onLostPointerCapture: cancel,
+      onPointerCancel(e: PointerEvent<HTMLButtonElement>) {
+        if (gesture.current?.pointer === e.pointerId && !(gesture.current.touch && gesture.current.ready)) cancel();
+      },
+      onLostPointerCapture(e: PointerEvent<HTMLButtonElement>) {
+        if (gesture.current?.pointer === e.pointerId && !(gesture.current.touch && gesture.current.ready)) cancel();
+      },
+      onContextMenu(e: React.MouseEvent<HTMLButtonElement>) {
+        if (gesture.current?.touch || (e.nativeEvent as globalThis.PointerEvent).pointerType === "touch") e.preventDefault();
+      },
       onClick(e: React.MouseEvent<HTMLButtonElement>) {
         if (!e.detail || !dragged.current) open();
       },

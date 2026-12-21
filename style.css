@@ -343,8 +343,10 @@ h2 svg {
   flex: none;
   color: #577e69;
   padding: 0.9rem 0.6rem;
-  touch-action: none;
+  touch-action: pan-y pinch-zoom;
   cursor: grab;
+  -webkit-touch-callout: none;
+  user-select: none;
   background: transparent;
 }
 .grip:hover,
