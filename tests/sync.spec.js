@@ -131,6 +131,34 @@ async function applyBook(page,next) {
 }
 const food=(name,g,id)=>({name,g,id,v:[100,2,3,4],meal:"breakfast"});
 
+test("закрытие синхронизации возвращает в исходное окно только без подключения",async({browser})=>{
+  const drive=fake();
+  const {context,page}=await setup(browser,drive,"dialog-close",book());
+  const goals=page.getByRole("heading",{name:"Мои цели"});
+  try{
+    await btn(page,"Статус синхронизации").click();
+    await btn(page,"Закрыть синхронизацию").click();
+    await expect(goals).toHaveCount(0);
+
+    await btn(page,"Настройки").click();
+    await btn(page,"Синхронизация").click();
+    await page.waitForFunction(()=>!!window.google?.accounts?.oauth2);
+    await btn(page,"Подключить Google Диск").click();
+    await btn(page,"Отмена подключения").click();
+    await page.keyboard.press("Escape");
+    await expect(goals).toBeVisible();
+
+    await btn(page,"Синхронизация").click();
+    await page.waitForFunction(()=>!!window.google?.accounts?.oauth2);
+    await btn(page,"Подключить Google Диск").click();
+    await btn(page,"Загрузить локальный дневник").click();
+    await expect(panel(page).locator(".sync-summary")).toHaveText("Google Диск подключён");
+    await btn(page,"Закрыть синхронизацию").click();
+    await expect(goals).toHaveCount(0);
+    await expect(page.getByPlaceholder("Что запомнилось сегодня?")).toBeVisible();
+  }finally{await context.close();}
+});
+
 test("ПК и телефон подтягивают историю и объединяют изменения без дубликатов",async({browser})=>{
   const drive=fake();
   const pc=await setup(browser,drive,"alex",book());

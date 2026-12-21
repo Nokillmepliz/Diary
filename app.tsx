@@ -145,6 +145,11 @@ function App() {
     [product, configure] = state<Product | null | undefined>(undefined),
     [editingPortion, editPortion] = state<number | null>(null),
     [items, list] = state<FoodDraft[]>([]);
+  const syncFromSettings = useRef(false);
+  function openSync(fromSettings: boolean) {
+    syncFromSettings.current = fromSettings;
+    show("sync");
+  }
   const [automaticDrive,setAutomaticDrive] = state(() => {
     try { return localStorage.getItem(autoKey) !== "off"; }
     catch { return true; }
@@ -310,7 +315,7 @@ function App() {
         </small>
         {hosted && (book || sync.account) && <button className="sync-badge" data-status={sync.badge}
           aria-label="Статус синхронизации" title={sync.status} aria-describedby="sync-badge-state"
-          onClick={() => show("sync")}>
+          onClick={() => openSync(false)}>
           {sync.badge === "synced" ? <CloudCheck /> : sync.badge === "notice" ? <CloudAlert /> :
             sync.badge === "waiting" ? <CloudUpload /> : sync.badge === "busy" ? <LoaderCircle /> :
             sync.account ? <Cloud /> : <CloudOff />}
@@ -506,7 +511,7 @@ function App() {
         <DiarySync sync={sync} book={book} local={localBook} auto={automaticDrive} setAuto={(auto) => {
           localStorage.setItem(autoKey, auto ? "on" : "off");
           setAutomaticDrive(auto);
-        }} close={() => show(book ? "settings" : "")} />
+        }} close={(connected) => show(!connected && syncFromSettings.current && book ? "settings" : "")} />
       ) : modal === "backup" ? (
         <DiaryBackup current={book} hasSavedData={!!book || (!sync.account && savedRaw.current != null)}
           recovery={recoveryCopy()} close={() => show(book ? "settings" : "")} apply={restore} />
@@ -602,7 +607,7 @@ function App() {
                 </p>
                 <div className="backup-actions">
                   <button type="button" onClick={() => show("backup")}>Резервная копия</button>
-                  <button type="button" onClick={() => show("sync")}>Синхронизация</button>
+                  <button type="button" onClick={() => openSync(true)}>Синхронизация</button>
                 </div>
               </>
             ) : modal === "food" ? (

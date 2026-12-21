@@ -13,12 +13,14 @@ function configured() {
   } catch { return ""; }
 }
 
-type Props = { sync: Controller; book: Book | null; close: () => void; local: () => Book | null; auto: boolean; setAuto: (value: boolean) => void };
+type Props = { sync: Controller; book: Book | null; close: (connected: boolean) => void; local: () => Book | null; auto: boolean; setAuto: (value: boolean) => void };
 const countDays = (b: Book | null) => b && Object.keys(b.days).length || 0;
 
 export function DiarySync({ sync, book, close, local, auto, setAuto }: Props) {
   const panel = useRef<HTMLDialogElement>(null);
   const mounted = useRef(false);
+  const connectedHere = useRef(false);
+  const closePanel = () => close(connectedHere.current);
   const [client,setClient] = useState(()=>sync.account?.client || configured());
   const [ready,setReady] = useState(false);
   const [pending,setPending] = useState(false);
@@ -51,6 +53,7 @@ export function DiarySync({ sync, book, close, local, auto, setAuto }: Props) {
     // Публичный идентификатор клиента, не секрет. Токен живёт только в памяти.
     localStorage.setItem(clientSetting,connection.drive.account.client);
     sync.activate(connection,includeLocal ? localCandidate : null);
+    connectedHere.current=true;
     setPreview(null);
     setAskMerge(false);
   }
@@ -79,10 +82,10 @@ export function DiarySync({ sync, book, close, local, auto, setAuto }: Props) {
   }
 
   return <dialog ref={panel} className="backup-dialog" aria-labelledby="sync-title"
-    onCancel={(event)=>{event.preventDefault();close();}}>
+    onCancel={(event)=>{event.preventDefault();closePanel();}}>
     <form className="backup-form" onSubmit={(event)=>event.preventDefault()}>
       <h2 id="sync-title"><Cloud /> Синхронизация
-        <button type="button" aria-label="Закрыть синхронизацию" onClick={close}><X /></button>
+        <button type="button" aria-label="Закрыть синхронизацию" onClick={closePanel}><X /></button>
       </h2>
       {!hosted ? <p>Google Диск подключается на сайте, а не в локальном HTML-файле. Перенесите историю на сайт через «Резервная копия».</p> : (
         <>
