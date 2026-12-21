@@ -271,6 +271,8 @@ test("просроченный доступ не мешает локальной
     drive.expire();
     await btn(page,"Синхронизировать сейчас").click();
     await expect(panel(page).getByRole("alert")).toContainText("Подключить Google снова");
+    await expect(panel(page).locator(".sync-summary")).toHaveText("Аккаунт Google сохранён");
+    await expect(panel(page).getByRole("status")).toHaveText("Нужно снова войти в Google");
     await close(page);
     await page.getByPlaceholder("Что запомнилось сегодня?").fill("Локальная заметка без токена");
     const j=await snapshot(page);
@@ -294,6 +296,12 @@ test("после перезагрузки виден сохранённый ак
     const uploads=drive.sent.length;
     await pc.page.reload();
     await expect(btn(pc.page,"Статус синхронизации")).toHaveAttribute("data-status","notice");
+    await expect(btn(pc.page,"Статус синхронизации")).toHaveAttribute("title","Нужно снова войти в Google");
+    await open(pc.page);
+    await expect(panel(pc.page).locator(".sync-summary")).toHaveText("Аккаунт Google сохранён");
+    await expect(panel(pc.page).getByRole("status")).toHaveText("Нужно снова войти в Google");
+    await expect(btn(pc.page,"Подключить Google снова")).toBeEnabled();
+    await close(pc.page);
     await connect(pc.page,false);
     await expect(panel(pc.page)).toContainText("Google Диск подключён");
     await expect(panel(pc.page).getByRole("region",{name:"Предпросмотр подключения"})).toHaveCount(0);

@@ -246,7 +246,7 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
   const status = !account ? "Google Диск не подключён в этом браузере" :
     busy ? "Отправляется…" :
     !online ? "Сохранено на устройстве · нет сети" :
-    !authorized ? "Подключить Google снова" :
+    !authorized ? "Нужно снова войти в Google" :
     journal?.pending.length ? "Сохранено на устройстве · ждёт отправки" :
     error ? "Сохранено на устройстве · Диск недоступен" :
     journal?.syncedAt ? "Синхронизировано" : "Готово к синхронизации";

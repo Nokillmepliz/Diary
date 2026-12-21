@@ -88,7 +88,7 @@ export function DiarySync({ sync, book, close, local, auto, setAuto }: Props) {
         <>
           {!sync.account && <p>Google Диск не подключён в этом браузере. Если дневник уже есть на Диске, войдите в тот же аккаунт, чтобы открыть его без повторной загрузки.</p>}
           {sync.account && <>
-            <p><strong className="sync-summary">Google Диск подключён</strong>{sync.account.email && " · " + sync.account.email}</p>
+            <p><strong className="sync-summary">{sync.authorized ? "Google Диск подключён" : "Аккаунт Google сохранён"}</strong>{sync.account.email && " · " + sync.account.email}</p>
             <p role="status">{sync.status}</p>
             {sync.syncedAt !== undefined && <p>Последняя синхронизация: {new Date(sync.syncedAt).toLocaleString("ru")}</p>}
             {!sync.authorized && <p>Копия сохранена. Повторный вход обновит доступ и подтянет изменения, не загружая локальный дневник заново.</p>}
