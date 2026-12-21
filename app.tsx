@@ -19,6 +19,7 @@ import {
   Cloud, CloudCheck, CloudOff, CloudAlert, CloudUpload, LoaderCircle,
 } from "lucide-react";
 import { newFoodEntry, total, type Item } from "./food";
+import { RecipeCard } from "./RecipeCard";
 import { RepeatFood } from "./RepeatFood";
 import { productHistory, productLookup } from "./productHistory";
 import {
@@ -143,6 +144,7 @@ function App() {
     [modal, show] = state(""),
     [error, fail] = state(false),
     [product, configure] = state<Product | null | undefined>(undefined),
+    [creatingRecipe, createRecipe] = state(false),
     [editingPortion, editPortion] = state<number | null>(null),
     [items, list] = state<FoodDraft[]>([]);
   const syncFromSettings = useRef(false);
@@ -294,6 +296,14 @@ function App() {
     save({ ...b, products });
     list(editFood(card.name, [], catalog(products), { index: 0, product: card }));
     configure(undefined);
+  }
+  function saveRecipe(card: Product) {
+    const products = upsertProduct(b.products, card);
+    const saved = persist({ ...b, products });
+    if (!saved) return false;
+    set(saved);
+    list(editFood(card.name, [], catalog(products), { index: 0, product: card }));
+    return true;
   }
   const [k, p, f, c] = total(d.food),
     left = +b.kcal - k;
@@ -517,6 +527,10 @@ function App() {
           recovery={recoveryCopy()} close={() => show(book ? "settings" : "")} apply={restore} />
       ) : modal === "repeat" ? (
         <RepeatFood destination={date} days={b.days} onConfirm={appendFood} onClose={() => show("")} />
+      ) : creatingRecipe ? (
+        <div className="shade">
+          <RecipeCard products={b.products} onClose={() => createRecipe(false)} onSave={saveRecipe} />
+        </div>
       ) : product !== undefined ? (
         <div className="shade">
           {product ? (
@@ -546,6 +560,7 @@ function App() {
                 if (date < data.start && date < earliest) go(data.start);
               } else if (modal === "food") {
                 if (!items.length || items.some((item) => item.mode === "pending" ||
+                  (item.card?.recipe && (!Number.isFinite(item.g) || item.g < 0.1)) ||
                   (item.mode === "custom" && !completeNutrition(item.v)) ||
                   (item.unit === "pieces" && !item.pieceWeight))) return;
                 const { food, products } = saveFood(items, b.products);
@@ -616,9 +631,14 @@ function App() {
                 {!items.length && (
                   <>
                     <p>Разделяйте продукты запятыми. Вес примерный, для круп и макарон — в готовом виде.</p>
-                    <button type="button" onClick={() => configure(null)}>
-                      <Plus /> Новый продукт
-                    </button>
+                    <div className="recipe-actions">
+                      <button type="button" onClick={() => configure(null)}>
+                        <Plus /> Новый продукт
+                      </button>
+                      <button type="button" onClick={() => createRecipe(true)}>
+                        <Plus /> Новое блюдо
+                      </button>
+                    </div>
                   </>
                 )}
                 {items.map((a, i) => (
@@ -629,6 +649,7 @@ function App() {
                       onGrams={(g) => list(items.map((x, j) =>
                         i === j ? { ...x, estimated: false, g } : x))}
                     />
+                    {a.card?.recipe && <small>Моё блюдо</small>}
                     {(a.mode === "custom" || (a.pieces != null && !a.card?.pieceWeight)) && (
                       <UnitFields name={a.title} unit={a.unit ?? "grams"} weight={a.pieceWeight}
                         onChange={(unit, weight) => list(configurePortion(items, a.title, unit, weight))} />
@@ -659,7 +680,7 @@ function App() {
             )}
             <button
               className="primary submit"
-              disabled={modal === "food" && (!items.length || items.some((x) => x.mode === "pending"))}
+              disabled={modal === "food" && (!items.length || items.some((x) => x.mode === "pending" || (x.card?.recipe && x.g < 0.1)))}
             >
               <Check />
               {!book ? "Открыть дневник" : modal === "food" && items.some((x) => x.pieces != null)

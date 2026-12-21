@@ -41,9 +41,17 @@ const isDate = (v: unknown): v is string => {
   return new Date(v).toISOString().slice(0, 10) === v;
 };
 
+function isRecipe(v: unknown) {
+  return isObject(v) && isNumber(v.cookedWeight) && v.cookedWeight >= 0.1 &&
+    Array.isArray(v.ingredients) && v.ingredients.length > 0 && v.ingredients.every((p) =>
+      isObject(p) && isText(p.name) && !!p.name.trim() && isNumber(p.g) && p.g >= 0.1 &&
+      isNutrition(p.v) && (p.v as number[]).length === 4);
+}
+
 function isProduct(v: unknown) {
   return isObject(v) && isText(v.name) && !!v.name.trim() && isNutrition(v.v) &&
-    optional(v.id, isText) && optional(v.pieceWeight, isNumber) &&
+    optional(v.id, isText) && optional(v.pieceWeight, isNumber) && optional(v.recipe, isRecipe) &&
+    (v.recipe === undefined || ((v.v as number[]).length === 4 && v.unit !== "pieces")) &&
     optional(v.unit, (unit) => unit === "grams" || unit === "pieces");
 }
 

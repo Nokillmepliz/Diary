@@ -1,7 +1,11 @@
 import { eggWeight, foodSeparator, parseItem, readAmount, servingGrams, type Item } from "./food";
 
 export type Unit = "grams" | "pieces";
-export type Product = { id?: string; name: string; v: number[]; unit?: Unit; pieceWeight?: number };
+export type RecipeIngredient = { name: string; g: number; v: number[] };
+export type Recipe = { cookedWeight: number; ingredients: RecipeIngredient[] };
+export type Product = {
+  id?: string; name: string; v: number[]; unit?: Unit; pieceWeight?: number; recipe?: Recipe;
+};
 export const foodKey = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
 export function productKey(name: string) {
   const key = foodKey(name);
@@ -155,6 +159,15 @@ export type Nutrition = Pick<FoodDraft, "v" | "nutrition">;
 export const completeNutrition = (v: number[]) =>
   [0, 1, 2, 3].every((i) => Number.isFinite(v[i]) && v[i] >= 0);
 
+// Округление только на экране; храним КБЖУ всего блюда в расчёте на 100 г.
+export function recipeNutrition(ingredients: RecipeIngredient[], cookedWeight: number) {
+  if (!ingredients.length || !Number.isFinite(cookedWeight) || cookedWeight < 0.1 ||
+    ingredients.some((p) => !Number.isFinite(p.g) || p.g < 0.1 || !completeNutrition(p.v))) return null;
+  const v = [0, 1, 2, 3].map((i) => ingredients.reduce((sum, p) =>
+    sum + p.v[i] * (p.g / cookedWeight), 0));
+  return completeNutrition(v) ? v : null;
+}
+
 export function changeNutrient(current: Nutrition, field: number, raw: string) {
   const nutrition = current.nutrition?.slice() ?? ["", "", "", ""];
   nutrition[field] = raw;
@@ -271,6 +284,13 @@ export function editFood(
     const key = productKey(title);
     const same = old && old.text !== "" && productKey(old.title) === key;
     const bind = (next: FoodDraft) => {
+      // У блюда нет подразумеваемой порции или единицы «шт.».
+      if (next.card?.recipe) {
+        const g = measure.kind === "pieces" ? 0 :
+          measure.kind ? next.g : same && old.card?.recipe ? old.g : 0;
+        return { ...next, g, estimated: false, unit: "grams" as const,
+          pieces: undefined, pieceWeight: undefined };
+      }
       const unit = measure.kind === "pieces" ? "pieces" : next.unit ?? next.card?.unit ?? "grams";
       const weight = next.pieceWeight ?? next.card?.pieceWeight;
       const portion = applyUnit(next, unit, weight);
@@ -282,11 +302,12 @@ export function editFood(
     if (same && old.mode !== "pending")
       return bind({ ...draft, mode: old.mode, card: old.card, v: old.v,
         unit: old.unit, pieceWeight: old.pieceWeight, nutrition: old.nutrition });
+    const exact = products.get(key);
+    if (exact?.recipe) return bind({ ...draft, mode: "auto", card: exact, v: exact.v });
     if (requiresChoice) {
       const found = matchingKeys(products, key).length > 0;
       return bind({ ...draft, mode: found ? "pending" : "custom", v: [] });
     }
-    const exact = products.get(key);
     if (exact) return bind({ ...draft, mode: "auto", card: exact, v: exact.v });
     // При вставке или ручном вводе без выбора подсказки у позиции может
     // не быть предыдущей карточки. Одного знакомого слова в названии мало.

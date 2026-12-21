@@ -1176,3 +1176,33 @@ form h2 {
 @media (prefers-reduced-motion: reduce) {
   .food-remove-progress { animation: none; opacity: .65; }
 }
+
+.recipe-actions {
+  display: flex;
+  gap: .8rem;
+  flex-wrap: wrap;
+}
+.recipe-card .recipe-ingredients {
+  border: 0;
+  padding: 0;
+  margin: 1.3rem 0;
+  min-width: 0;
+}
+.recipe-ingredients legend {
+  margin-bottom: .7rem;
+  font-weight: 600;
+}
+.recipe-card .recipe-row {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) 7rem auto;
+  gap: .55rem;
+  margin-bottom: .6rem;
+}
+.recipe-card .recipe-row input {
+  min-width: 0;
+  width: 100%;
+}
+.recipe-row small { grid-column: 1 / -1; }
+.recipe-card .recipe-weight input { width: 8rem; }
+.recipe-card > small { display: block; margin: .8rem 0; }

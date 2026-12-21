@@ -1,5 +1,6 @@
 import React, { useState as state } from "react";
 import { Check, Minus, Plus, Settings2, Sprout, X } from "lucide-react";
+import { RecipeCard } from "./RecipeCard";
 import { foodSeparator, total, type Item } from "./food";
 import {
   cardId, changeNutrient, completeNutrition, countPortion, nameTaken, productKey,
@@ -257,6 +258,12 @@ export function ProductEditor({ edit, fallback, onClose, onSaved }: {
   onSaved?: (card: Product) => void;
 }) {
   const [error, setError] = state("");
+  if (edit?.product.recipe) return <RecipeCard product={edit.product} products={edit.products}
+    affected={edit.count} onClose={onClose} onSave={(card) => {
+      if (!edit.save(card)) return false;
+      onSaved?.(card);
+      return true;
+    }} />;
   return <ProductCard product={edit?.product ?? fallback} affected={edit?.count ?? null}
     products={edit?.products} onClose={onClose} error={error}
     onSave={(card) => {
