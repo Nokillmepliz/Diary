@@ -124,8 +124,9 @@ test("Отмена не перезаписывает изменения в др�
   await expect(titles(page)).toHaveText(["Овсянка", "Кофе", "Творог"]);
 });
 
-test("Подсказка отмены не сдвигает кнопки на 4К", async ({ page }) => {
-  await page.setViewportSize({ width: 3840, height: 2160 });
+for (const viewport of [{ width: 1920, height: 1080 }, { width: 3840, height: 2160 }]) {
+test(`Подсказка отмены не сдвигает кнопки при ${viewport.width}px`, async ({ page }) => {
+  await page.setViewportSize(viewport);
   const positions = await headerPositions(page);
   const hint = await nextUndo(page).boundingBox();
   await row(page, "Овсянка").locator(".food-entry").click();
@@ -137,6 +138,8 @@ test("Подсказка отмены не сдвигает кнопки на 4�
   await undo(page, "Отменить изменение порции");
   expect(await headerPositions(page)).toEqual(positions);
 });
+
+}
 
 test("Широкое окно вмещает три кнопки питания одной высоты и не меняет обычную ширину", async ({page})=>{
   const measure = () => page.evaluate(() => {
@@ -150,8 +153,8 @@ test("Широкое окно вмещает три кнопки питания 
     });
     return { main: main.getBoundingClientRect().width, rem, right:box.right, buttons };
   });
-  for (const width of [2560, 3840]) {
-    await page.setViewportSize({width,height:1440});
+  for (const [width, height] of [[1536, 864], [1920, 1080], [2560, 1440], [3840, 2160]]) {
+    await page.setViewportSize({width,height});
     const { main, rem, right, buttons } = await measure();
     expect(main/rem).toBeCloseTo(128, 1);
     expect(buttons).toHaveLength(3);

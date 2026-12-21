@@ -93,7 +93,7 @@ async function checkLayout(page, width) {
     expect(activity.left - food.right).toBeCloseTo(gap, 0);
   }
   if (width < 1440) return;
-  const scale = sizes.width / 1180;
+  const scale = sizes.width / (width >= 1536 ? 1280 : 1180);
   expect(scale).toBeGreaterThanOrEqual(1.15);
   expect(scale).toBeLessThanOrEqual(1.201);
   expect(sizes.font / 15).toBeCloseTo(scale, 2);
@@ -196,6 +196,7 @@ test("Заметки растут, сжимаются и восстанавли�
 });
 
 test("Длинные списки растут независимо и сохраняются за выбранный день", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   const food = page.locator(".nutrition");
   const activity = page.locator(".activity");
   const field = page.locator(".notes textarea");
