@@ -1,5 +1,6 @@
 import { build } from "esbuild";
 import { readFileSync, writeFileSync } from "node:fs";
+import { themeBootstrap } from "./theme.mjs";
 const { version } = JSON.parse(readFileSync("package.json", "utf8"));
 const js = (
   await build({
@@ -12,7 +13,9 @@ const js = (
 ).outputFiles[0].text;
 writeFileSync(
   "Diary.html",
-  '<!doctype html><html lang="ru"><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><title>Тихий день · Дневник</title><style>' +
+  '<!doctype html><html lang="ru"><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><title>Тихий день · Дневник</title><script>' +
+    themeBootstrap +
+    '</script><style>' +
     readFileSync("style.css") +
     '</style><div id="root"></div><script>' +
     js.replaceAll("</script", "<\\/script") +

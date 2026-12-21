@@ -1,8 +1,9 @@
 import React, { useRef, useState as state } from "react";
+import { themeKey } from "./theme.mjs";
 import { createRoot } from "react-dom/client";
 import { version } from "./package.json";
 import {
-  Sprout,
+  Sprout, Sun, Moon,
   ChevronLeft,
   ChevronRight,
   Settings2,
@@ -131,7 +132,16 @@ function StartDateField({ start, earliest }: { start: string; earliest: string }
   );
 }
 
+type Theme = "light" | "dark";
+
 function App() {
+  const [theme, setTheme] = state<Theme>(() => document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+  function chooseTheme(next: Theme) {
+    document.documentElement.dataset.theme = next;
+    setTheme(next);
+    try { localStorage.setItem(themeKey, next); }
+    catch { /* При запрете хранения переключение работает до обновления страницы. */ }
+  }
   const savedRaw = useRef<string | null | undefined>(undefined);
   const [book, set] = state<Book | null>(() => {
       try {
@@ -462,11 +472,22 @@ function App() {
           preserveAspectRatio="none"
           aria-hidden="true"
         >
-          <circle cx="488" cy="68" r="44" fill="#efbc7c" />
-          <path fill="#c6d6c6" d="M0 180Q220 100 300 110T540 75T760 42V180" />
-          <path fill="#98b9ad" d="M120 180Q320 69 466 125T760 66V180" />
-          <path fill="#699486" d="M280 180Q410 149 520 132T760 75V180" />
-          <path fill="#406e61" d="M430 180Q650 99 760 130V180" />
+          <circle className="hero-day" cx="488" cy="68" r="44" fill="#efbc7c" />
+          <g className="hero-night" fill="#c6d5e0">
+            <mask id="hero-crescent" maskUnits="userSpaceOnUse" x="462" y="12" width="80" height="76">
+              <rect x="462" y="12" width="80" height="76" fill="white" />
+              <circle cx="518" cy="39" r="26" fill="black" />
+            </mask>
+            <circle cx="501" cy="49" r="28" fill="#d5dddf" mask="url(#hero-crescent)" />
+            <circle cx="415" cy="42" r="1.7" opacity=".58" />
+            <circle cx="575" cy="39" r="1.6" opacity=".60" />
+            <path d="M624 17l1.2 4.1 4.1 1.2-4.1 1.2-1.2 4.1-1.2-4.1-4.1-1.2 4.1-1.2z" opacity=".72" />
+            <circle cx="695" cy="36" r="1.7" opacity=".65" />
+          </g>
+          <path fill="var(--hill-back)" d="M0 180Q220 100 300 110T540 75T760 42V180" />
+          <path fill="var(--hill-middle)" d="M120 180Q320 69 466 125T760 66V180" />
+          <path fill="var(--hill-near)" d="M280 180Q410 149 520 132T760 75V180" />
+          <path fill="var(--hill-front)" d="M430 180Q650 99 760 130V180" />
           {[560, 590, 610, 675, 710, 735].map((x, i) => (
             <path
               key={x}
@@ -479,11 +500,12 @@ function App() {
                 ((i % 3) + 2) * 0.34 +
                 ")"
               }
-              fill="#365f53"
+              fill="var(--hero-tree)"
               d="M0 -88L-13 -50H-8L-19 -25H-12L-24 0H24L12 -25H19L8 -50H13Z"
             />
           ))}
           <path
+            className="hero-day"
             stroke="#527567"
             strokeWidth="2"
             fill="none"
@@ -718,6 +740,13 @@ function App() {
             </h2>
             {settings ? (
               <>
+                {book && <div className="theme-setting">
+                  <span id="theme-label">Тема</span>
+                  <div className="theme-options" role="group" aria-labelledby="theme-label">
+                    <button type="button" aria-pressed={theme === "light"} onClick={() => chooseTheme("light")}><Sun aria-hidden="true" /> Светлая</button>
+                    <button type="button" aria-pressed={theme === "dark"} onClick={() => chooseTheme("dark")}><Moon aria-hidden="true" /> Тёмная</button>
+                  </div>
+                </div>}
                 <StartDateField start={b.start} earliest={earliest} />
                 {(["initial", "target", "kcal", "goal"] as const).map(
                   (name, i) => (
