@@ -1274,3 +1274,31 @@ form h2 {
 .ingredient-search .product-suggestions { margin-top: .35rem; }
 .ingredient-search .product-suggestions button { text-align: left; justify-content: flex-start; }
 .recipe-product-missing { grid-column: 1 / -1; }
+
+.card-visibility {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .55rem;
+  align-items: center;
+}
+.card-visibility small { flex-basis: 100%; }
+.hidden-cards h2 { margin-bottom: .6rem; }
+.hidden-cards ul {
+  padding: 0;
+  margin: .6rem 0;
+  list-style: none;
+}
+.hidden-cards li {
+  display: flex;
+  gap: .8rem;
+  justify-content: space-between;
+  align-items: center;
+  padding: .8rem 0;
+  border-bottom: 1px solid #e6e7dc;
+}
+.hidden-cards li div { min-width: 0; overflow-wrap: anywhere; }
+.hidden-cards li small { display: block; }
+.hidden-cards li button { flex-shrink: 0; }
+@media (max-width: 420px) {
+  .hidden-cards li { flex-wrap: wrap; }
+}

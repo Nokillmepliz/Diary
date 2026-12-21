@@ -100,12 +100,13 @@ export function UnitFields({ name, unit, weight, onChange }: {
   );
 }
 
-export function ProductCard({ product, products, onSave, onClose, affected, error, initialName }: {
+export function ProductCard({ product, products, onSave, onClose, affected, error, initialName, visibilityAction }: {
   product: Product | null;
   products?: Product[];
   affected?: number | null;
   error?: string;
   initialName?: string;
+  visibilityAction?: React.ReactNode;
   onSave: (card: Product) => void;
   onClose: () => void;
 }) {
@@ -132,6 +133,7 @@ export function ProductCard({ product, products, onSave, onClose, affected, erro
       onSave({
         id: product ? cardId(product) : crypto.randomUUID(),
         name: name.trim(), v: values.v, unit,
+        ...(product?.hidden ? { hidden: true as const } : {}),
         ...(unit === "pieces" ? { pieceWeight: weight } : {}),
       });
     }}>
@@ -162,6 +164,7 @@ export function ProductCard({ product, products, onSave, onClose, affected, erro
       <button className="primary submit" disabled={ambiguous || !!nameError}>
         <Check /> Сохранить продукт
       </button>
+      {visibilityAction}
       {correcting && <button type="button" onClick={onClose}>Отмена</button>}
     </form>
   );
@@ -253,6 +256,7 @@ export function EditablePortion({ item, portion, onChange }: {
 type ProductEdit = {
   product: Product; products?: Product[]; count: number;
   save: (card: Product) => boolean; addProduct: (card: Product) => boolean;
+  setHidden?: (hidden: boolean) => boolean;
 };
 
 export function ProductEditor({ edit, fallback, onClose, onSaved }: {
@@ -262,15 +266,29 @@ export function ProductEditor({ edit, fallback, onClose, onSaved }: {
   onSaved?: (card: Product) => void;
 }) {
   const [error, setError] = state("");
+  const [visibilityError, setVisibilityError] = state(false);
+  const visibilityAction = edit?.setHidden && (
+    <div className="card-visibility">
+      <small>{edit.product.hidden ? "Карточка скрыта из поиска." :
+        "Записи в дневнике и состав блюд останутся как есть."}</small>
+      <button type="button" onClick={() => {
+        if (edit.setHidden?.(!edit.product.hidden)) onClose();
+        else setVisibilityError(true);
+      }}>
+        {edit.product.hidden ? "Вернуть в поиск" : "Убрать из поиска"}
+      </button>
+      {visibilityError && <small role="alert">Не удалось изменить видимость карточки. Попробуйте ещё раз.</small>}
+    </div>
+  );
   if (edit?.product.recipe) return <RecipeCard product={edit.product} products={edit.products}
     affected={edit.count} onClose={onClose} ProductForm={ProductCard} onAddProduct={edit.addProduct}
-    onSave={(card) => {
+    visibilityAction={visibilityAction} onSave={(card) => {
       if (!edit.save(card)) return false;
       onSaved?.(card);
       return true;
     }} />;
   return <ProductCard product={edit?.product ?? fallback} affected={edit?.count ?? null}
-    products={edit?.products} onClose={onClose} error={error}
+    products={edit?.products} onClose={onClose} error={error} visibilityAction={visibilityAction}
     onSave={(card) => {
       if (!edit?.save(card)) {
         setError("Не удалось сохранить изменения. Проверьте хранилище браузера.");

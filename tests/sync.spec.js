@@ -442,3 +442,45 @@ test("Отмена еды сохраняет синхронизированну�
     ]);
   } finally { await pc.context.close(); await phone.context.close(); }
 });
+
+test("Скрытие карточки синхронизируется только внутри одного аккаунта и не переписывает порции", async ({browser}) => {
+  test.setTimeout(120000);
+  const drive = fake();
+  const initial = book();
+  const card = {id:"my-cheese",name:"Личный сыр",v:[200,15,12,3],unit:"grams"};
+  initial.products = [card];
+  initial.days[day].food.push({id:"old-cheese",name:card.name,productId:card.id,g:80,v:card.v});
+  const pc = await setup(browser, drive, "hidden-owner", initial);
+  const phone = await setup(browser, drive, "hidden-owner", null, true);
+  const other = await setup(browser, drive, "hidden-other", initial);
+  async function send(page) { await sync(page); await close(page); }
+  try {
+    await connect(pc.page,true,true); await send(pc.page);
+    await connect(phone.page,true); await close(phone.page);
+    await connect(other.page,true,true); await send(other.page);
+
+    await btn(pc.page,"Добавить").click();
+    await pc.page.getByRole("combobox",{name:"Продукты"}).fill(card.name);
+    await btn(pc.page,"Настроить продукт "+card.name).click();
+    await btn(pc.page,"Убрать из поиска").click();
+    await pc.page.locator("form h2 button").click();
+    await send(pc.page);
+    await send(phone.page);
+    await send(other.page);
+
+    const pcBook = (await snapshot(pc.page)).book, phoneBook = (await snapshot(phone.page)).book;
+    expect(pcBook.products[0]).toMatchObject({id:card.id,hidden:true});
+    expect(phoneBook.products[0]).toMatchObject({id:card.id,hidden:true});
+    expect(phoneBook.days[day].food).toEqual(initial.days[day].food);
+    expect((await snapshot(other.page)).book.products[0].hidden).toBeUndefined();
+
+    await btn(phone.page,"Настройки").click();
+    await btn(phone.page,"Скрытые карточки").click();
+    await btn(phone.page,"Вернуть в поиск: "+card.name).click();
+    await btn(phone.page,"Назад в настройки").click();
+    await phone.page.locator("form h2 button").click();
+    await send(phone.page);
+    await send(pc.page);
+    expect((await snapshot(pc.page)).book.products[0].hidden).toBeUndefined();
+  } finally { await pc.context.close(); await phone.context.close(); await other.context.close(); }
+});

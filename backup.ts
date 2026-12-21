@@ -54,7 +54,7 @@ function isRecipe(v: unknown) {
 
 function isProduct(v: unknown) {
   return isObject(v) && isText(v.name) && !!v.name.trim() && isNutrition(v.v) &&
-    optional(v.id, isText) && optional(v.pieceWeight, isNumber) && optional(v.recipe, isRecipe) &&
+    optional(v.id, isText) && optional(v.pieceWeight, isNumber) && optional(v.recipe, isRecipe) && optional(v.hidden, (hidden) => hidden === true) &&
     (v.recipe === undefined || ((v.v as number[]).length === 4 && v.unit !== "pieces")) &&
     optional(v.unit, (unit) => unit === "grams" || unit === "pieces");
 }

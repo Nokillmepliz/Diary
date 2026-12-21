@@ -18,7 +18,7 @@ type IngredientProductForm = React.ComponentType<{
   onSave: (card: Product) => void; onClose: () => void;
 }>;
 
-export function RecipeCard({ product, products, affected, onSave, onClose, ProductForm, onAddProduct }: {
+export function RecipeCard({ product, products, affected, onSave, onClose, ProductForm, onAddProduct, visibilityAction }: {
   product?: Product;
   products?: Product[];
   affected?: number;
@@ -26,6 +26,7 @@ export function RecipeCard({ product, products, affected, onSave, onClose, Produ
   onClose: () => void;
   ProductForm: IngredientProductForm;
   onAddProduct: (card: Product) => boolean;
+  visibilityAction?: React.ReactNode;
 }) {
   const [name, setName] = useState(product?.name ?? "");
   // Старые рецепты уже содержат введённый вручную вес. Не заменяем его при открытии.
@@ -40,7 +41,8 @@ export function RecipeCard({ product, products, affected, onSave, onClose, Produ
   const [error, setError] = useState("");
   const [adding, setAdding] = useState<number | null>(null);
   const [productError, setProductError] = useState("");
-  const choices = new Map([...catalog(products)].filter(([, p]) => !p.recipe && completeNutrition(p.v)));
+  const allProducts = catalog(products);
+  const choices = new Map([...allProducts].filter(([, p]) => !p.hidden && !p.recipe && completeNutrition(p.v)));
   const picked = rows.map(({ name, saved }) => {
     const current = choices.get(productKey(name));
     const ingredient = saved && productKey(saved.name) === productKey(name) ? saved : current;
@@ -112,6 +114,7 @@ export function RecipeCard({ product, products, affected, onSave, onClose, Produ
       if (!ready || !ingredients.every((p): p is RecipeIngredient => !!p)) return;
       const card: Product = {
         id: product ? cardId(product) : crypto.randomUUID(), name: name.trim(), unit: "grams", v,
+        ...(product?.hidden ? { hidden: true as const } : {}),
         recipe: { cookedWeight, ingredients, weightMode: manualWeight ? "manual" : "auto" },
       };
       if (onSave(card)) onClose();
@@ -160,7 +163,9 @@ export function RecipeCard({ product, products, affected, onSave, onClose, Produ
               }}><X /></button>
             {row.name.trim() && !picked[i].ingredient && (
               <div className="recipe-product-missing">
-                {nameTaken(row.name, products) ?
+                {allProducts.get(productKey(row.name))?.hidden ?
+                  <small>Карточка скрыта. Её можно вернуть в настройках.</small> :
+                  nameTaken(row.name, products) ?
                   <small>Выберите продукт из подсказок. Готовые блюда не добавляются как ингредиенты.</small> :
                   <button type="button" onClick={() => { setProductError(""); setAdding(i); }}>
                     <Plus /> Создать продукт
@@ -212,6 +217,7 @@ export function RecipeCard({ product, products, affected, onSave, onClose, Produ
       </small>}
       {error && <small role="alert">{error}</small>}
       <button className="primary submit" disabled={!ready}><Check /> Сохранить блюдо</button>
+      {visibilityAction}
     </form>
   );
 }

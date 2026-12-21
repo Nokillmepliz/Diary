@@ -25,7 +25,7 @@ import { foodUndoLabels, foodUndoLimit, makeFoodUndo, sameFood, undoFood, type F
 import { RepeatFood } from "./RepeatFood";
 import { productHistory, productLookup } from "./productHistory";
 import {
-  catalog, changeCount, completeNutrition, configurePortion, editFood, editNutrition, refreshDraftProduct,
+  cardId, catalog, changeCount, completeNutrition, configurePortion, editFood, editNutrition, refreshDraftProduct,
   foodParts, instrumentalKeys, matchingKeys, productKey, saveFood, upsertProduct,
   type FoodDraft, type Product,
 } from "./foodEditor";
@@ -33,6 +33,7 @@ import { FoodPortion, NutritionFields, PortionEditor, ProductCard, ProductEditor
 import { NutritionList } from "./NutritionList";
 import { normalizeWeight, WeightInput } from "./WeightInput";
 import { ExerciseList } from "./ExerciseList";
+import { HiddenCards } from "./HiddenCards";
 import { DiaryBackup } from "./DiaryBackup";
 import { DiarySync } from "./DiarySync";
 import { hosted, journalKey, readActive } from "./googleDrive";
@@ -356,8 +357,10 @@ function App() {
     const history = productHistory(b.days, b.products, item);
     if (!history) return;
     const { product, count, correctedDays } = history;
+    const personal = b.products?.find((card) => cardId(card) === cardId(product));
     return {
       product, count, products: b.products, addProduct: saveIngredientProduct,
+      setHidden: personal ? (hidden: boolean) => changeCardVisibility(personal, hidden) : undefined,
       save(card: Product) {
         const next = {
           ...b, products: upsertProduct(b.products, card),
@@ -370,6 +373,33 @@ function App() {
         return true;
       },
     };
+  }
+  function changeCardVisibility(card: Product, hidden: boolean) {
+    const id = cardId(card);
+    function change(latest: Book) {
+      const current = latest.products?.find((p) => cardId(p) === id);
+      if (!current) throw new Error("Карточка больше не существует.");
+      const next = { ...current };
+      if (hidden) next.hidden = true;
+      else delete next.hidden;
+      return { ...latest, products: upsertProduct(latest.products, next) };
+    }
+    try {
+      if (sync.account) {
+        const saved = sync.updateBook((latest) => {
+          if (!latest) throw new Error("Дневник не найден.");
+          return change(latest);
+        });
+        set(withLegacyPlan(saved));
+        fail(false);
+        return true;
+      }
+      if (localStorage.getItem(key) !== savedRaw.current) return false;
+      const saved = persist(change(b));
+      if (!saved) return false;
+      set(saved);
+      return true;
+    } catch { return false; }
   }
   function saveIngredientProduct(card: Product) {
     const saved = persist({ ...b, products: upsertProduct(b.products, card) });
@@ -615,6 +645,9 @@ function App() {
       ) : modal === "backup" ? (
         <DiaryBackup current={book} hasSavedData={!!book || (!sync.account && savedRaw.current != null)}
           recovery={recoveryCopy()} close={() => show(book ? "settings" : "")} apply={restore} />
+      ) : modal === "hidden-cards" ? (
+        <HiddenCards products={b.products} onClose={() => show("settings")}
+          restore={(card) => changeCardVisibility(card, false)} />
       ) : modal === "repeat" ? (
         <RepeatFood destination={date} days={b.days} onConfirm={appendFood} onClose={() => show("")} />
       ) : creatingRecipe ? (
@@ -650,7 +683,7 @@ function App() {
                 // За пределами нового диапазона может оказаться только пустой день.
                 if (date < data.start && date < earliest) go(data.start);
               } else if (modal === "food") {
-                if (!items.length || items.some((item) => item.mode === "pending" ||
+                if (!items.length || items.some((item) => item.mode === "pending" || item.mode === "hidden" ||
                   (item.card?.recipe && (!Number.isFinite(item.g) || item.g < 0.1)) ||
                   (item.mode === "custom" && !completeNutrition(item.v)) ||
                   (item.unit === "pieces" && !item.pieceWeight))) return;
@@ -714,6 +747,7 @@ function App() {
                 <div className="backup-actions">
                   <button type="button" onClick={() => show("backup")}>Резервная копия</button>
                   <button type="button" onClick={() => openSync(true)}>Синхронизация</button>
+                  <button type="button" onClick={() => show("hidden-cards")}>Скрытые карточки</button>
                 </div>
               </>
             ) : modal === "food" ? (
@@ -732,7 +766,12 @@ function App() {
                     </div>
                   </>
                 )}
-                {items.map((a, i) => (
+                {items.map((a, i) => a.mode === "hidden" ? (
+                  <div className="food-portion" key={i}>
+                    <span>{a.title}</span>
+                    <p>Карточка скрыта. Вернуть её можно в «Настройки → Скрытые карточки».</p>
+                  </div>
+                ) : (
                   <div className="food-portion" key={i}>
                     <FoodPortion item={a} title={a.card?.name || a.title || a.name}
                       onSettings={a.card && (() => configure(a.card))}
@@ -771,7 +810,7 @@ function App() {
             )}
             <button
               className="primary submit"
-              disabled={modal === "food" && (!items.length || items.some((x) => x.mode === "pending" || (x.card?.recipe && x.g < 0.1)))}
+              disabled={modal === "food" && (!items.length || items.some((x) => x.mode === "pending" || x.mode === "hidden" || (x.card?.recipe && x.g < 0.1)))}
             >
               <Check />
               {!book ? "Открыть дневник" : modal === "food" && items.some((x) => x.pieces != null)

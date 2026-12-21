@@ -8,7 +8,7 @@ export type Recipe = {
   cookedWeight: number; ingredients: RecipeIngredient[]; weightMode?: "auto" | "manual";
 };
 export type Product = {
-  id?: string; name: string; v: number[]; unit?: Unit; pieceWeight?: number; recipe?: Recipe;
+  id?: string; name: string; v: number[]; unit?: Unit; pieceWeight?: number; recipe?: Recipe; hidden?: true;
 };
 export const foodKey = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
 export function productKey(name: string) {
@@ -61,11 +61,11 @@ export function instrumentalKeys(query: string) {
 export function matchingKeys(products: Map<string, Product>, query: string) {
   if (!query) return [];
   const matches = [...products.keys()].filter((key) =>
-    key.startsWith(query) || key.includes(" " + query),
+    !products.get(key)?.hidden && (key.startsWith(query) || key.includes(" " + query)),
   );
   if (!products.has(query)) {
     for (const key of instrumentalKeys(query)) {
-      if (products.has(key) && !matches.includes(key)) matches.push(key);
+      if (products.has(key) && !products.get(key)?.hidden && !matches.includes(key)) matches.push(key);
     }
   }
   return matches;
@@ -82,7 +82,7 @@ export type FoodDraft = Item & {
   requiresChoice?: boolean;
   start: number;
   text: string;
-  mode: "auto" | "selected" | "pending" | "custom";
+  mode: "auto" | "selected" | "pending" | "custom" | "hidden";
 };
 
 export function countPortion<T extends Item>(item: T, pieces: number, pieceWeight: number) {
@@ -279,10 +279,11 @@ export function editFood(
       return portion;
     };
     if (chosen) return bind({ ...draft, mode: "selected", card: chosen, v: chosen.v });
-    if (same && old.mode !== "pending")
+    const exact = products.get(key);
+    if (exact?.hidden) return { ...draft, mode: "hidden", v: [] };
+    if (same && old.mode !== "pending" && old.mode !== "hidden")
       return bind({ ...draft, mode: old.mode, card: old.card, v: old.v,
         unit: old.unit, pieceWeight: old.pieceWeight, nutrition: old.nutrition });
-    const exact = products.get(key);
     if (exact?.recipe) return bind({ ...draft, mode: "auto", card: exact, v: exact.v });
     if (requiresChoice) {
       const found = matchingKeys(products, key).length > 0;
