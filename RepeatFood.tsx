@@ -6,7 +6,7 @@ import { EditablePortion, Macros, validPortion } from "./ProductCard";
 type Props = {
   destination: string;
   days: Record<string, { food: Item[] }>;
-  onConfirm: (portions: Item[]) => void;
+  onConfirm: (portions: Item[]) => boolean;
   onClose: () => void;
 };
 
@@ -33,6 +33,7 @@ export function RepeatFood({ destination, days, onConfirm, onClose }: Props) {
   const latest = new Date(Date.parse(destination) - 86400000).toISOString().slice(0, 10);
   const [source, setSource] = useState(latest);
   const [picking, setPicking] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [picked, setPicked] = useState<Picked[]>([]);
   useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => { if (picking) picker.current?.focus(); }, [picking]);
@@ -47,8 +48,11 @@ export function RepeatFood({ destination, days, onConfirm, onClose }: Props) {
   function confirm() {
     if (!valid || confirmed.current) return;
     confirmed.current = true;
-    onConfirm(portions);
-    dialog.current?.close();
+    if (onConfirm(portions)) dialog.current?.close();
+    else {
+      confirmed.current = false;
+      setSaveFailed(true);
+    }
   }
 
   return (
@@ -123,6 +127,7 @@ export function RepeatFood({ destination, days, onConfirm, onClose }: Props) {
           <b>≈ {kcal} ккал</b>
           <Macros values={macros} />
         </div>}
+        {saveFailed && <small role="alert">Не удалось добавить порции. Попробуйте ещё раз.</small>}
         <div className="repeat-actions">
           <button type="button" onClick={() => dialog.current?.close()}>Отмена</button>
           <button type="button" className="primary" disabled={!valid} onClick={confirm}>

@@ -665,10 +665,19 @@ p {
 .nutrition {
   container-type: inline-size;
 }
-.nutrition .repeat-trigger + button {
+.nutrition .repeat-trigger + button,
+.nutrition .undo-food + .repeat-trigger {
   margin-left: 0;
 }
-@container (max-width: 43rem) {
+.nutrition .undo-food {
+  background: #e2eee4;
+  color: #244f3a;
+}
+.food-undo-notice {
+  display: block;
+  margin-bottom: .8rem;
+}
+@container (max-width: 49rem) {
   .nutrition h2 {
     flex-wrap: wrap;
   }
@@ -678,6 +687,11 @@ p {
   }
   .nutrition .repeat-trigger + button {
     margin-left: auto;
+  }
+  .nutrition .undo-food {
+    order: 2;
+    width: 100%;
+    margin-left: 0;
   }
 }
 .repeat-food form {

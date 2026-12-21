@@ -284,7 +284,7 @@ export function ProductEditor({ edit, fallback, onClose, onSaved }: {
 export function PortionEditor({ item, onSave, onClose, onEditProduct }: {
   item: Item;
   onEditProduct: () => ProductEdit | undefined;
-  onSave: (portion: Item) => void;
+  onSave: (portion: Item) => boolean;
   onClose: () => void;
 }) {
   const dialog = React.useRef<HTMLDialogElement>(null);
@@ -305,7 +305,7 @@ export function PortionEditor({ item, onSave, onClose, onEditProduct }: {
         if (edit !== undefined) { event.preventDefault(); back(); }
       }}>
       {edit !== undefined ? <ProductEditor edit={edit} fallback={item} onClose={back} /> :
-        <form method="dialog" onSubmit={() => onSave(portion)}>
+        <form method="dialog" onSubmit={(event) => { if (!onSave(portion)) event.preventDefault(); }}>
         <h2 id="portion-heading">
           <Sprout /> Изменить порцию
           <button type="button" aria-label="Закрыть без сохранения" onClick={() => dialog.current?.close()}>

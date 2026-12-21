@@ -90,7 +90,7 @@ export function NutritionList({ food, values, onEdit, onRemove, onReorder, onSav
   values: number[];
   onEdit: (index: number) => void;
   onRemove: (index: number) => void;
-  onReorder: (food: Item[]) => void;
+  onReorder: (food: Item[], movedId: string) => boolean;
   onSaveCopy: (food: Item[]) => boolean;
 }) {
   const [active, select] = useState<number | null>(null);

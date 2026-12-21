@@ -400,3 +400,43 @@ test("открытая вкладка сама получает правки с 
       .toHaveValue(next.days[day].note,{timeout:35000});
   }finally{await watcher.context.close();await phone.context.close();}
 });
+
+test("Отмена еды сохраняет синхронизированную чужую строку и не откатывает правку той же строки", async ({browser}) => {
+  test.setTimeout(120000);
+  const drive = fake();
+  const pc = await setup(browser, drive, "food-undo", book());
+  const phone = await setup(browser, drive, "food-undo", null, true);
+  async function add(page, title) {
+    await btn(page, "Добавить").click();
+    await page.getByRole("combobox").fill(title);
+    await page.locator("form .submit").click();
+  }
+  async function send(page) { await sync(page); await close(page); }
+  try {
+    await connect(pc.page, true, true); await send(pc.page);
+    await connect(phone.page, true); await close(phone.page);
+    await add(pc.page, "Творог"); await send(pc.page);
+    await send(phone.page);
+    await add(phone.page, "Гречка"); await send(phone.page);
+    await send(pc.page);
+    await btn(pc.page, "Отменить добавление").click();
+    let j = await snapshot(pc.page);
+    expect(j.book.days[day].food.map((p) => p.name)).toEqual(["Банан", "Гречка"]);
+    await send(pc.page);
+    await send(phone.page);
+
+    await add(pc.page, "Творог"); await send(pc.page);
+    await send(phone.page);
+    await phone.page.locator(".food-entry").filter({hasText:"Творог"}).click();
+    await phone.page.getByLabel("Вес порции Творог").fill("200");
+    await btn(phone.page, "Сохранить изменения").click();
+    await send(phone.page);
+    await send(pc.page);
+    await btn(pc.page, "Отменить добавление").click();
+    await expect(pc.page.locator(".food-undo-notice")).toContainText("Порция уже изменилась");
+    j = await snapshot(pc.page);
+    expect(j.book.days[day].food.map((p) => [p.name,p.g])).toEqual([
+      ["Банан",120],["Гречка",180],["Творог",200],
+    ]);
+  } finally { await pc.context.close(); await phone.context.close(); }
+});

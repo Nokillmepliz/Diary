@@ -15,12 +15,13 @@ import {
   Scale,
   Check,
   Activity,
-  History,
+  History, Undo2,
   Cloud, CloudCheck, CloudOff, CloudAlert, CloudUpload, LoaderCircle,
 } from "lucide-react";
-import { newFoodEntry, total, type Item } from "./food";
+import { entryId, newFoodEntry, total, type Item } from "./food";
 import { ProductSuggestions } from "./ProductSuggestions";
 import { RecipeCard } from "./RecipeCard";
+import { foodUndoLabels, foodUndoLimit, makeFoodUndo, sameFood, undoFood, type FoodAction, type FoodUndo } from "./foodUndo";
 import { RepeatFood } from "./RepeatFood";
 import { productHistory, productLookup } from "./productHistory";
 import {
@@ -146,8 +147,10 @@ function App() {
     [error, fail] = state(false),
     [product, configure] = state<Product | null | undefined>(undefined),
     [creatingRecipe, createRecipe] = state(false),
-    [editingPortion, editPortion] = state<number | null>(null),
-    [items, list] = state<FoodDraft[]>([]);
+    [editingPortion, editPortion] = state<string | null>(null),
+    [items, list] = state<FoodDraft[]>([]),
+    [undoHistory, rememberUndo] = state<{ scope: string; days: Record<string, FoodUndo[]> }>({ scope: "", days: {} }),
+    [undoNotice, setUndoNotice] = state<{ scope: string; date: string; text: string } | null>(null);
   const syncFromSettings = useRef(false);
   function openSync(fromSettings: boolean) {
     syncFromSettings.current = fromSettings;
@@ -165,7 +168,12 @@ function App() {
     savedRaw.current = localStorage.getItem(key);
     return withLegacyPlan(JSON.parse(savedRaw.current!));
   }
-  const recoveryKey = sync.account ? journalKey(sync.account) + ":backup" : backupKey;
+  const undoScope = sync.account ? journalKey(sync.account) : key;
+  const recoveryKey = sync.account ? undoScope + ":backup" : backupKey;
+  React.useEffect(() => {
+    rememberUndo({ scope: undoScope, days: {} });
+    setUndoNotice(null);
+  }, [undoScope]);
   function persist(b: Book) {
     try {
       if (sync.account) {
@@ -194,6 +202,8 @@ function App() {
         if (book) localStorage.setItem(recoveryKey, formatBackup(book));
         const updated = sync.save(next);
         set(withLegacyPlan(updated));
+        rememberUndo({ scope: undoScope, days: {} });
+        setUndoNotice(null);
         fail(false);
         go(today());
         show("");
@@ -212,6 +222,8 @@ function App() {
       return "Не удалось сохранить импорт. Исходный дневник не изменён. Проверьте свободное место в браузере.";
     }
     set(withLegacyPlan(next));
+    rememberUndo({ scope: undoScope, days: {} });
+    setUndoNotice(null);
     fail(false);
     go(today());
     show("");
@@ -261,17 +273,84 @@ function App() {
         : [...completed, name],
     });
   }
-  function appendFood(portions: Item[], products = b.products) {
-    const lookup = productLookup(products);
-    const entries = portions.map((item) => newFoodEntry({ ...item, productId: lookup.identify(item) }));
-    update({ food: d.food.concat(entries) }, b.names, products);
-  }
-  function saveWithCopy(food: Item[]) {
-    const next = { ...b, days: { ...b.days, [date]: { ...d, food } } };
+  const editableIndex = editingPortion == null ? -1 :
+    d.food.findIndex((item) => entryId(item) === editingPortion);
+  const stepsBack = undoHistory.scope === undoScope ? undoHistory.days[date] ?? [] : [];
+  const previousFoodAction = stepsBack.at(-1);
+  const notice = undoNotice?.scope === undoScope && undoNotice.date === date ? undoNotice.text : "";
+  function reportUndo(text: string) { setUndoNotice({ scope: undoScope, date, text }); }
+  function saveFoodAction(kind: FoodAction, food: Item[], target?: string, products = b.products) {
+    if (sameFood(d.food, food)) return true;
+    const next = { ...b, products, days: { ...b.days, [date]: { ...d, food } } };
     const saved = persist(next);
     if (!saved) return false;
     set(saved);
+    setUndoNotice(null);
+    const action = makeFoodUndo(kind, d.food, saved.days[date]?.food ?? food, target);
+    if (action) rememberUndo((previous) => {
+      const days = previous.scope === undoScope ? previous.days : {};
+      return { scope: undoScope, days: { ...days,
+        [date]: [...(days[date] ?? []), action].slice(-foodUndoLimit) } };
+    });
     return true;
+  }
+  function appendFood(portions: Item[], products = b.products) {
+    const lookup = productLookup(products);
+    const entries = portions.map((item) => newFoodEntry({ ...item, productId: lookup.identify(item) }));
+    return saveFoodAction("add", d.food.concat(entries), undefined, products);
+  }
+  function removeFood(index: number) {
+    const item = d.food[index];
+    if (item) saveFoodAction("remove", d.food.filter((_, j) => j !== index), entryId(item));
+  }
+  function moveFood(food: Item[], id: string) { return saveFoodAction("move", food, id); }
+  function savePortion(portion: Item) {
+    if (editableIndex < 0 || !editingPortion) return false;
+    return saveFoodAction("portion",
+      d.food.map((entry, index) => index === editableIndex ? { ...portion, id: editingPortion } : entry),
+      editingPortion);
+  }
+  function forgetFoodStep(action: FoodUndo) {
+    rememberUndo((h) => h.scope === undoScope && h.days[date]?.at(-1) === action ?
+      { ...h, days: { ...h.days, [date]: h.days[date].slice(0, -1) } } : h);
+  }
+  function stepBack() {
+    const action = previousFoodAction;
+    if (!action) return;
+    const food = undoFood(action, d.food);
+    if (!food) {
+      forgetFoodStep(action);
+      reportUndo("Порция уже изменилась. Этот шаг пропущен.");
+      return;
+    }
+    const replaceFood = (latest: Book) => ({
+      ...latest, days: { ...latest.days, [date]: { ...(latest.days[date] ?? d), food } },
+    });
+    try {
+      if (sync.account) {
+        const saved = sync.updateBook((latest) => {
+          if (!latest || !sameFood(latest.days[date]?.food ?? [], d.food))
+            throw new Error("Список еды изменился. Попробуйте ещё раз.");
+          return replaceFood(latest);
+        });
+        set(withLegacyPlan(saved));
+        fail(false);
+      } else {
+        if (localStorage.getItem(key) !== savedRaw.current) {
+          reportUndo("Записи изменились в другой вкладке. Обновите страницу.");
+          return;
+        }
+        const saved = persist(replaceFood(b));
+        if (!saved) throw new Error("Не удалось сохранить отмену. Попробуйте ещё раз.");
+        set(saved);
+      }
+    } catch (e) {
+      reportUndo(e instanceof Error && e.name !== "QuotaExceededError" ?
+        e.message : "Не удалось сохранить отмену. Попробуйте ещё раз.");
+      return;
+    }
+    forgetFoodStep(action);
+    setUndoNotice(null);
   }
   function editProduct(item: Item | Product) {
     const history = productHistory(b.days, b.products, item);
@@ -440,6 +519,10 @@ function App() {
         <section className="nutrition">
           <h2>
             <Utensils /> Питание
+            <button className="undo-food" type="button" disabled={!previousFoodAction}
+              onClick={stepBack}>
+              <Undo2 /> {previousFoodAction ? foodUndoLabels[previousFoodAction.kind] : "Отменить"}
+            </button>
             <button className="repeat-trigger" aria-haspopup="dialog" onClick={() => show("repeat")}>
               <History /> Повторить еду
             </button>
@@ -453,6 +536,7 @@ function App() {
               <Plus /> Добавить
             </button>
           </h2>
+          {notice && <small className="food-undo-notice" role="alert">{notice}</small>}
           <div className="row">
             <b>≈ {k} ккал</b>
             <small>из {b.kcal}</small>
@@ -462,10 +546,10 @@ function App() {
             </span>
           </div>
           <progress max={+b.kcal || 1} value={k} />
-          <NutritionList key={date} food={d.food} values={[p, f, c]} onEdit={editPortion}
-            onSaveCopy={saveWithCopy}
-            onReorder={(food) => update({ food })}
-            onRemove={(index) => update({ food: d.food.filter((_, j) => j !== index) })} />
+          <NutritionList key={date} food={d.food} values={[p, f, c]}
+            onEdit={(index) => { const item = d.food[index]; if (item) editPortion(entryId(item)); }}
+            onSaveCopy={(food) => saveFoodAction("add", food)}
+            onReorder={moveFood} onRemove={removeFood} />
           {k > 400 && c * 4 > k * 0.65 && p * 4 < k * 0.12 && (
             <p>Хочется добавить белка? Можно взять творог или яйцо.</p>
           )}
@@ -516,13 +600,9 @@ function App() {
         </section>
       </div>
       <footer>Тихий день · v{version}</footer>
-      {editingPortion !== null && (
-        <PortionEditor item={d.food[editingPortion]} onClose={() => editPortion(null)}
-          onEditProduct={() => editProduct(d.food[editingPortion])}
-          onSave={(portion) => update({
-            food: d.food.map((entry, index) => index === editingPortion ? portion : entry),
-          })}
-        />
+      {editableIndex >= 0 && (
+        <PortionEditor item={d.food[editableIndex]} onClose={() => editPortion(null)}
+          onEditProduct={() => editProduct(d.food[editableIndex])} onSave={savePortion} />
       )}
       {modal === "sync" ? (
         <DiarySync sync={sync} book={book} local={localBook} auto={automaticDrive} setAuto={(auto) => {
@@ -572,7 +652,7 @@ function App() {
                   (item.mode === "custom" && !completeNutrition(item.v)) ||
                   (item.unit === "pieces" && !item.pieceWeight))) return;
                 const { food, products } = saveFood(items, b.products);
-                appendFood(food, products);
+                if (!appendFood(food, products)) return;
               } else {
                 let x = data.exercise.trim();
                 if (!x || d.names.includes(x)) return;

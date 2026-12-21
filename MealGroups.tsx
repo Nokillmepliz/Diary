@@ -96,7 +96,7 @@ function PortionMenu({ item, position, length, onMove, onRepeat, onClose }: {
 
 export function MealGroups({ food, onReorder, onSaveCopy, highlighted, children }: {
   food: Item[];
-  onReorder: (items: Item[]) => void;
+  onReorder: (items: Item[], movedId: string) => boolean;
   onSaveCopy: (items: Item[]) => boolean;
   highlighted?: Set<number>;
   children: (item: Item, index: number) => React.ReactNode;
@@ -164,7 +164,7 @@ export function MealGroups({ food, onReorder, onSaveCopy, highlighted, children 
       if (group === destination) entries.splice(position, 0, moved);
       return entries;
     });
-    onReorder(next);
+    if (!onReorder(next, id)) return;
     announce(moved.name + ", " + labels[meal] + ", позиция " + (position + 1) + " из " + length);
   }
 

@@ -67,19 +67,26 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
   }
   initialized.current = true;
 
-  function save(book: Book) {
+  function updateBook(update: (current: Book | null) => Book) {
     const who = a.current;
     if (!who) throw new Error("Нет подключённого аккаунта.");
     try {
-      const next = transact(who,j=>change(j,book,device()));
+      let requested: Book | undefined;
+      const next = transact(who, (j) => {
+        requested = update(j.book);
+        return change(j, requested, device());
+      });
       changedAt.current = Date.now();
       setError("");
-      return next.book ?? book;
+      if (!next.book && !requested) throw new Error("Нет дневника для сохранения.");
+      return next.book ?? requested!;
     } catch (e) {
       setError(e instanceof Error && e.name !== "QuotaExceededError" ? e.message : "Нет места для сохранения на устройстве.");
       throw e;
     }
   }
+
+  const save = (book: Book) => updateBook(() => book);
 
   async function prepare(drive: Drive): Promise<Connection> {
     const who = drive.account;
@@ -253,6 +260,6 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
   const badge = !account ? "local" : busy ? "busy" : conflicts.length || storageError || error || !authorized ? "notice" :
     !online || journal?.pending.length ? "waiting" : journal?.syncedAt ? "synced" : "waiting";
   return { account, authorized, busy, error:storageError || error, status, conflicts, badge,
-    syncedAt:journal?.syncedAt, pending:journal?.pending.length ?? 0, save, sync, prepare, activate, resolve, detach };
+    syncedAt:journal?.syncedAt, pending:journal?.pending.length ?? 0, save, updateBook, sync, prepare, activate, resolve, detach };
 }
 export type DiarySync = ReturnType<typeof useDiarySync>;
