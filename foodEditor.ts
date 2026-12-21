@@ -203,10 +203,6 @@ export function editNutrition(items: FoodDraft[], index: number, field: number, 
   );
 }
 
-// Последнее слово может быть ещё не законченным разделителем. При вводе
-// следующей буквы граница проверяется заново («с» → «со» → «соевые»).
-const connector = /\s+(?:и|с|со)(?:\s+|$)/gi;
-
 export function foodParts(raw: string, products?: Map<string, Product>) {
   const parts: { start: number; end: number; at: number; title: string; text: string;
     measure: ReturnType<typeof readAmount> }[] = [];
@@ -218,30 +214,10 @@ export function foodParts(raw: string, products?: Map<string, Product>) {
     const at = start + text.indexOf(name) + measure.at;
     parts.push({ start, end, at, title: measure.title, text, measure });
   }
-  // Длина поиска ограничена названиями из справочника, а не длиной списка.
-  let maxJoins = 0;
-  if (products && raw.search(connector) >= 0) {
-    for (const key of products.keys())
-      maxJoins = Math.max(maxJoins, key.match(connector)?.length ?? 0);
-  }
+  // Только явный разделитель. Союзы и предлоги могут входить в имя продукта.
   let offset = 0;
   for (const segment of raw.split(foodSeparator)) {
-    const joins = [...segment.matchAll(connector)];
-    let start = 0;
-    for (let i = 0; i <= joins.length; i++) {
-      // Берём самое длинное точное название, даже если за ним есть ещё одна
-      // позиция: «Пита с сыром и чай» → «Пита с сыром», «чай».
-      for (let j = Math.min(joins.length, i + maxJoins); j > i; j--) {
-        const name = segment.slice(start, joins[j]?.index).trim();
-        if (products?.has(productKey(name)) || products?.has(productKey(readAmount(name).title))) {
-          i = j;
-          break;
-        }
-      }
-      const join = joins[i];
-      add(offset + start, offset + (join?.index ?? segment.length));
-      if (join) start = join.index + join[0].length;
-    }
+    add(offset, offset + segment.length);
     offset += segment.length + 1;
   }
   return parts;
@@ -315,8 +291,9 @@ export function editFood(
     if (exact) return bind({ ...draft, mode: "auto", card: exact, v: exact.v });
     // При вставке или ручном вводе без выбора подсказки у позиции может
     // не быть предыдущей карточки. Одного знакомого слова в названии мало.
-    if (key.includes(" ") && !servingGrams(key) &&
-      key.split(" ").some((word) => products.has(productKey(word)))) {
+    const compound = /(?:^|\s)(?:с|со|и)\s+\S/i.test(key);
+    if (compound || (key.includes(" ") && !servingGrams(key) &&
+      key.split(" ").some((word) => products.has(productKey(word))))) {
       return bind({ ...draft, mode: "custom", v: [] });
     }
     return bind({ ...draft, mode: item.v.length ? "auto" : "custom" });

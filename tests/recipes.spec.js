@@ -52,13 +52,13 @@ test("Рецепт складывает КБЖУ по готовому весу,
   });
   expect(data.days[data.start].food).toMatchObject([{ name: "Макароны с сыром", g: 180, productId: recipe.id }]);
   await addFood(page);
-  await food(page).fill("150 г макароны с сыром и чай");
+  await food(page).fill("150 г макароны с сыром, чай");
   await expect(amount(page)).toHaveValue("150");
   await expect(page.locator(".food-portion")).toHaveCount(2);
 });
 
-test("Без точного названия сохраняется разовый разбор на два продукта", async ({ page }) => {
-  await food(page).fill("Макароны с сыром");
+test("Разовый список через запятую сохраняется двумя продуктами", async ({ page }) => {
+  await food(page).fill("Макароны, сыр");
   await expect(page.locator(".food-portion")).toHaveCount(2);
   await page.getByRole("option", { name: "Сыр", exact: true }).click();
   await page.locator("form .submit").click();

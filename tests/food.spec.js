@@ -308,16 +308,12 @@ async function selectPasta(page) {
   await kcal(page, 270);
 }
 
-test("Макароны с сыром сохраняют обе карточки при посимвольном вводе", async ({ page }, info) => {
+test("Явная запятая сохраняет обе карточки при посимвольном вводе", async ({ page }, info) => {
   const field = input(page);
   await selectPasta(page);
-  await field.pressSequentially(" с");
-  await kcal(page, 270);
-  await field.press("Space");
-  await kcal(page, 270);
-  await field.pressSequentially("сыром");
+  await field.pressSequentially(", сы");
   await option(page, "Сыр").click();
-  await expect(field).toHaveValue("Макароны с сыром");
+  await expect(field).toHaveValue("Макароны, Сыр");
   await expect(page.locator(".portion-title")).toHaveText(["Макароны", "Сыр"]);
   await expect(grams(page).first()).toHaveValue("180");
   await expect(grams(page).last()).toHaveValue("30");
@@ -385,10 +381,10 @@ test("Отмена ввода второго продукта оставляет
   await option(page, "Макароны").click();
   await grams(page).fill("200");
   await field.press("End");
-  await field.pressSequentially(" с сы");
+  await field.pressSequentially(", сы");
   await option(page, "Сыр").click();
   await kcal(page, 405);
-  for (const char of " с Сыр") await field.press("Backspace");
+  for (const char of ", Сыр") await field.press("Backspace");
   await expect(field).toHaveValue("150,5 г Макароны");
   await expect(grams(page)).toHaveValue("200");
   await expect(save(page)).toBeEnabled();
@@ -398,23 +394,23 @@ test("Отмена ввода второго продукта оставляет
   await kcal(page, 533);
 });
 
-test("Союзы, запятые, изменение и удаление в середине не меняют соседние порции", async ({ page }) => {
+test("Явные разделители, изменение и удаление в середине не меняют соседние порции", async ({ page }) => {
   const field = input(page);
   await selectPasta(page);
   await grams(page).fill("210");
   await field.press("End");
-  await field.pressSequentially("  СО   сметаной");
+  await field.pressSequentially(";  смет");
   await option(page, "Сметана").click();
   await grams(page).nth(1).fill("40");
   await field.press("End");
-  await field.pressSequentially(" и Яйцо 3, 3 яйца");
+  await field.pressSequentially(" + Яйцо 3, 3 яйца");
   await page.getByLabel("Количество Яйцо").last().fill("4");
-  await expect(field).toHaveValue("Макароны  СО   сметаной и Яйцо 3, Яйцо 4 шт");
-  await field.fill("Макароны  СО   Сметана густая и Яйцо 3, Яйцо 4 шт");
+  await expect(field).toHaveValue("Макароны;  Сметана + Яйцо 3, Яйцо 4 шт");
+  await field.fill("Макароны;  Сметана густая + Яйцо 3, Яйцо 4 шт");
   await expect(page.getByText(unknown)).toBeVisible();
   await expect(grams(page).nth(1)).toHaveValue("40");
   await kcal(page, 858);
-  await field.fill("Макароны и Яйцо 3, Яйцо 4 шт");
+  await field.fill("Макароны, Яйцо 3, Яйцо 4 шт");
   await expect(grams(page).first()).toHaveValue("210");
   await expect(page.getByLabel("Количество Яйцо").last()).toHaveValue("4");
   await kcal(page, 858);
@@ -440,7 +436,7 @@ test("Одинаковые названия по обе стороны прав�
   await kcal(page, 150);
 });
 
-test("Составное название из справочника остаётся целым перед следующим союзом", async ({ page }) => {
+test("Составное название из справочника остаётся целым перед запятой", async ({ page }) => {
   const data = await book(page);
   data.products = [{ name: "Пита с сыром", v: [200, 8, 4, 33], unit: "pieces", pieceWeight: 90 }];
   await page.evaluate((b) => localStorage.setItem("quiet-day-v1", JSON.stringify(b)), data);
@@ -449,7 +445,7 @@ test("Составное название из справочника остаё
   const field = input(page);
   await field.fill("Пита");
   await option(page, "Пита с сыром").click();
-  await field.pressSequentially(" 2 и Макароны");
+  await field.pressSequentially(" 2, Макароны");
   await option(page, "Макароны").click();
   await expect(page.locator(".portion-title")).toHaveText(["Пита с сыром", "Макароны"]);
   await expect(page.getByLabel("Количество Пита с сыром")).toHaveValue("2");
@@ -497,4 +493,35 @@ test("мышь и клавиатура по-прежнему удаляют бе
   await expect(remove).toHaveCount(1);
   await remove.press("Enter");
   await expect(remove).toHaveCount(0);
+});
+
+test("Творожная масса с изюмом остаётся одним новым продуктом, включая дробную жирность", async ({ page }) => {
+  const field = input(page);
+  for (const decimal of ["4.5%", "4,5%"]) {
+    const title = "Масса творожная Пискаревский с изюмом " + decimal;
+    await field.fill("150,5 г " + title);
+    await expect(page.locator(".food-portion")).toHaveCount(1);
+    await expect(page.locator(".portion-title")).toHaveText(title);
+    await expect(page.getByText(unknown)).toHaveCount(1);
+    await expect(page.getByLabel("Вес порции " + title)).toHaveValue("150.5");
+  }
+  await page.getByLabel("Белки").fill("10");
+  await page.getByLabel("Жиры").fill("4,5");
+  await page.getByLabel("Углеводы").fill("20");
+  await save(page).click();
+  const data = await book(page);
+  const title = "Масса творожная Пискаревский с изюмом 4,5%";
+  expect(data.products).toMatchObject([{ name: title, v: [160.5, 10, 4.5, 20] }]);
+  expect(data.days[data.start].food).toMatchObject([{ g: 150.5, productId: data.products[0].id }]);
+  expect(data.days[data.start].food).toHaveLength(1);
+});
+
+test("Неизвестные сочетания с предлогами и союзом не делятся и не наследуют КБЖУ одного слова", async ({ page }) => {
+  for (const title of ["Макароны с сыром", "Салат со сметаной", "Молоко и банан"]) {
+    await input(page).fill(title);
+    await expect(page.locator(".food-portion")).toHaveCount(1);
+    await expect(page.locator(".portion-title")).toHaveText(title);
+    await expect(page.getByText(unknown)).toHaveCount(1);
+    await kcal(page, 0);
+  }
 });
