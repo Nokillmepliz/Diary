@@ -1463,3 +1463,5 @@ form h2 {
 }
 .theme-options button:focus-visible { outline: 2px solid var(--accent-readable); }
 .theme-options svg { width: 1.5rem; height: 1.5rem; }
+
+.suggestions-caption { margin: 0.35rem 0.65rem 0.2rem; color: var(--muted); font-size: 0.8rem; }

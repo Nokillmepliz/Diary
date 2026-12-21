@@ -1,11 +1,12 @@
 import React, { useId, useState } from "react";
 import { cardId, matchingKeys, productKey, type Product } from "./foodEditor";
 
-export function ProductSuggestions({ id, matches, active, onPick }: {
-  id: string; matches: Product[]; active: number; onPick: (p: Product) => void;
+export function ProductSuggestions({ id, matches, active, onPick, label }: {
+  id: string; matches: Product[]; active: number; onPick: (p: Product) => void; label?: string;
 }) {
   return (
-    <div id={id} className="product-suggestions" role="listbox" hidden={!matches.length}>
+    <div id={id} className="product-suggestions" role="listbox" aria-label={label} hidden={!matches.length}>
+      {label && <div className="suggestions-caption" aria-hidden="true">{label}</div>}
       {matches.map((p, i) => {
         const optionId = id + "-" + i;
         return (

@@ -904,6 +904,22 @@ function FoodInput({
       }
     return map;
   }, [days, products]);
+  const frequent = React.useMemo(() => {
+    const lookup = productLookup(custom);
+    const available = new Map([...products.values()].filter((p) => !p.hidden).map((p) => [cardId(p), p]));
+    const usage = new Map<string, { count: number; latest: string }>();
+    for (const [date, day] of Object.entries(days)) {
+      for (const item of day.food) {
+        const id = lookup.identify(item);
+        if (!id || !available.has(id)) continue;
+        const stat = usage.get(id);
+        usage.set(id, { count: (stat?.count ?? 0) + 1, latest: stat && stat.latest > date ? stat.latest : date });
+      }
+    }
+    return [...usage].sort(([idA, a], [idB, b]) => b.count - a.count ||
+      b.latest.localeCompare(a.latest) || available.get(idA)!.name.localeCompare(available.get(idB)!.name, "ru"))
+      .slice(0, 5).map(([id]) => available.get(id)!);
+  }, [custom, days, products]);
   const value = items[0]?.original ?? typed;
   const parts = foodParts(value, products);
   const active = parts.findIndex((part) =>
@@ -911,7 +927,8 @@ function FoodInput({
   );
   const part = parts[active];
   const query = productKey(part?.title ?? "");
-  const matches = items[active]?.mode !== "selected" &&
+  const showFrequent = caret !== null && !value.trim() && !items.length;
+  const matches = showFrequent ? frequent : items[active]?.mode !== "selected" &&
     !(part?.measure.kind && items[active]?.card)
     ? matchingKeys(products, query)
         .sort((a, b) => Number(b === query) - Number(a === query) ||
@@ -919,6 +936,7 @@ function FoodInput({
         .slice(0, 5)
         .map((key) => products.get(key)!)
     : [];
+  const activeOption = Math.min(index, Math.max(0, matches.length - 1));
 
   function search(position: number | null) {
     setCaret(position);
@@ -934,6 +952,14 @@ function FoodInput({
     search(position);
   }
   function choose(product: Product) {
+    if (showFrequent) {
+      change(editFood(product.name, [], products, { index: 0, product }));
+      write(product.name);
+      search(null);
+      input.current?.focus();
+      selection.current = product.name.length;
+      return;
+    }
     // Сохраняем введённую форму слова («с сыром»), а в записи — название карточки.
     const keepForm = !products.has(query) && instrumentalKeys(query).includes(productKey(product.name));
     const title = keepForm ? part.title : product.name;
@@ -955,7 +981,7 @@ function FoodInput({
         aria-autocomplete="list"
         aria-expanded={!!matches.length}
         aria-controls="food-list"
-        aria-activedescendant={matches.length ? "food-list-" + index : undefined}
+        aria-activedescendant={matches.length ? "food-list-" + activeOption : undefined}
         autoComplete="off"
         autoFocus
         required
@@ -975,17 +1001,18 @@ function FoodInput({
           if (!matches.length || e.nativeEvent.isComposing) return;
           if (e.key === "Enter") {
             e.preventDefault();
-            choose(matches[index]);
+            choose(matches[activeOption]);
           } else if (["ArrowDown", "ArrowUp"].includes(e.key)) {
             e.preventDefault();
             select(
-              (index + (e.key === "ArrowDown" ? 1 : -1) + matches.length) %
+              (activeOption + (e.key === "ArrowDown" ? 1 : -1) + matches.length) %
                 matches.length,
             );
           } else if (e.key === "Escape") search(null);
         }}
       />
-      <ProductSuggestions id="food-list" matches={matches} active={index} onPick={choose} />
+      <ProductSuggestions id="food-list" matches={matches} active={activeOption} onPick={choose}
+        label={showFrequent ? "Часто добавляете" : undefined} />
     </>
   );
 }
