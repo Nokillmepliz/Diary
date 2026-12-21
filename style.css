@@ -1302,3 +1302,13 @@ form h2 {
 @media (max-width: 420px) {
   .hidden-cards li { flex-wrap: wrap; }
 }
+
+/* Широкое окно: больше места для панели питания, без увеличения текста. */
+@media (min-width: 2400px) {
+  main { max-width: 128rem; }
+
+  .nutrition h2 button {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+}

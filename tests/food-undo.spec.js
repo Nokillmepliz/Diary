@@ -137,3 +137,36 @@ test("Подсказка отмены не сдвигает кнопки на 4�
   await undo(page, "Отменить изменение порции");
   expect(await headerPositions(page)).toEqual(positions);
 });
+
+test("Широкое окно вмещает три кнопки питания одной высоты и не меняет обычную ширину", async ({page})=>{
+  const measure = () => page.evaluate(() => {
+    const header = document.querySelector(".nutrition h2");
+    const box = header.getBoundingClientRect();
+    const main = document.querySelector("main");
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const buttons = [...header.querySelectorAll("button")].map((btn) => {
+      const r = btn.getBoundingClientRect();
+      return { top: r.top, right: r.right, height: r.height, icon: !!btn.querySelector("svg") };
+    });
+    return { main: main.getBoundingClientRect().width, rem, right:box.right, buttons };
+  });
+  for (const width of [2560, 3840]) {
+    await page.setViewportSize({width,height:1440});
+    const { main, rem, right, buttons } = await measure();
+    expect(main/rem).toBeCloseTo(128, 1);
+    expect(buttons).toHaveLength(3);
+    for(const button of buttons) {
+      expect(button.icon).toBe(true);
+      expect(button.top).toBeCloseTo(buttons[0].top, 1);
+      expect(button.height).toBeCloseTo(buttons[0].height, 1);
+      expect(button.right).toBeLessThanOrEqual(right + 1);
+    }
+  }
+  await page.setViewportSize({width:1440,height:1000});
+  const normal = await measure();
+  expect(normal.main/normal.rem).toBeCloseTo(118, 1);
+  await page.setViewportSize({width:390,height:844});
+  const phone = await measure();
+  expect(phone.main).toBeLessThanOrEqual(390);
+  expect(phone.buttons.every((b) => b.icon && b.right <= phone.right + 1)).toBe(true);
+});
