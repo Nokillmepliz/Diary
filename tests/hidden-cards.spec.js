@@ -35,6 +35,10 @@ test.beforeEach(async({page})=>{
 });
 test("Скрытие продукта убирает его из нового выбора, не меняет порции и состав рецепта", async ({page})=>{
   await archiveCard(page,card);
+  await expect(food(page)).toHaveValue("");
+  await expect(page.locator("form .food-portion")).toHaveCount(0);
+  await expect(page.locator("form .submit")).toBeDisabled();
+  await expect(button(page,"Новое блюдо")).toBeVisible();
   expect((await data(page)).products).toEqual([{...card,hidden:true},dish]);
   expect((await data(page)).days).toEqual(book.days);
   await closeFood(page);
@@ -85,4 +89,26 @@ test("Скрытую карточку можно отредактировать 
   await openFood(page,"Банан");
   await button(page,"Настроить продукт Банан").click();
   await expect(button(page,"Убрать из поиска")).toHaveCount(0);
+});
+
+test("После скрытия удаляется только эта карточка, остальные порции сохраняют свой вес и порядок", async ({page})=>{
+  await openFood(page, "120 г Банан, " + card.name + ", 60 г Рис");
+  await page.getByLabel("Вес порции Банан").fill("133");
+  await page.getByLabel("Вес порции Рис").fill("80");
+  await button(page,"Настроить продукт " + card.name).click();
+  await button(page,"Убрать из поиска").click();
+  await expect(food(page)).toHaveValue("120 г Банан, 60 г Рис");
+  await expect(page.locator("form .portion-title")).toHaveText(["Банан","Рис"]);
+  await expect(page.getByLabel("Вес порции Банан")).toHaveValue("133");
+  await expect(page.getByLabel("Вес порции Рис")).toHaveValue("80");
+  await food(page).press("End");
+  await food(page).pressSequentially(", 40 г сыр");
+  await expect(page.getByLabel("Вес порции Банан")).toHaveValue("133");
+  await expect(page.getByLabel("Вес порции Рис")).toHaveValue("80");
+  await page.locator("form .submit").click();
+  const saved = await data(page);
+  expect(saved.days[today].food.slice(0,2)).toEqual(book.days[today].food);
+  expect(saved.days[today].food.slice(2).map(({name,g})=>[name,g])).toEqual([
+    ["Банан",133],["Рис",80],["Сыр",40],
+  ]);
 });

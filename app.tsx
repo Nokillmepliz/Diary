@@ -26,7 +26,7 @@ import { RepeatFood } from "./RepeatFood";
 import { productHistory, productLookup } from "./productHistory";
 import {
   cardId, catalog, changeCount, completeNutrition, configurePortion, editFood, editNutrition, refreshDraftProduct,
-  foodParts, instrumentalKeys, matchingKeys, productKey, saveFood, upsertProduct,
+  foodParts, instrumentalKeys, matchingKeys, productKey, removeDraftProduct, saveFood, upsertProduct,
   type FoodDraft, type Product,
 } from "./foodEditor";
 import { FoodPortion, NutritionFields, PortionEditor, ProductCard, ProductEditor, UnitFields } from "./ProductCard";
@@ -353,14 +353,18 @@ function App() {
     forgetFoodStep(action);
     setUndoNotice(null);
   }
-  function editProduct(item: Item | Product) {
+  function editProduct(item: Item | Product, fromFoodDraft = false) {
     const history = productHistory(b.days, b.products, item);
     if (!history) return;
     const { product, count, correctedDays } = history;
     const personal = b.products?.find((card) => cardId(card) === cardId(product));
     return {
       product, count, products: b.products, addProduct: saveIngredientProduct,
-      setHidden: personal ? (hidden: boolean) => changeCardVisibility(personal, hidden) : undefined,
+      setHidden: personal ? (hidden: boolean) => {
+        if (!changeCardVisibility(personal, hidden)) return false;
+        if (hidden && fromFoodDraft) list((draft) => removeDraftProduct(draft, personal));
+        return true;
+      } : undefined,
       save(card: Product) {
         const next = {
           ...b, products: upsertProduct(b.products, card),
@@ -658,7 +662,7 @@ function App() {
       ) : product !== undefined ? (
         <div className="shade">
           {product ? (
-            <ProductEditor edit={editProduct(product)} fallback={product}
+            <ProductEditor edit={editProduct(product, true)} fallback={product}
               onClose={() => configure(undefined)} onSaved={(card) => list(refreshDraftProduct(items, card))} />
           ) : (
             <ProductCard product={null} products={b.products}

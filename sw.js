@@ -1,5 +1,5 @@
 /* The service worker caches only the public app shell, never Drive or diary data. */
-const version = "1.21.0";
+const version = "1.21.1";
 const prefix = "quiet-day-shell:";
 const cacheName = prefix + version;
 const here = self.registration.scope;

@@ -116,6 +116,23 @@ function writeAmount(items: FoodDraft[], index: number, amount: string) {
   return writePart(items, index, title + " " + amount, title);
 }
 
+// Убираем карточку из черновика, не пересчитывая соседние веса и количества.
+export function removeDraftProduct(items: FoodDraft[], card: Product): FoodDraft[] {
+  const id = cardId(card);
+  const title = productKey(card.name);
+  const remaining = items.filter((item) => item.card ? cardId(item.card) !== id :
+    productKey(item.title) !== title);
+  if (remaining.length === items.length) return items;
+  const texts = remaining.map((item) => item.text.trim());
+  const original = texts.join(", ");
+  let start = 0;
+  return remaining.map((item, i) => {
+    const next = { ...item, start, text: texts[i], original };
+    start += texts[i].length + 2;
+    return next;
+  });
+}
+
 export function refreshDraftProduct(items: FoodDraft[], card: Product) {
   const unit = card.unit ?? "grams";
   let next = items.slice();
