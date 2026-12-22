@@ -213,6 +213,70 @@ const readBook = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("
 const historyHint = (page, name) => page.locator(".exercise")
   .filter({ has: repeats(page, name) }).locator(".previous-reps");
 
+async function loadExerciseHistory(page, history) {
+  const data = await readBook(page);
+  const base = data.days[data.start];
+  for (const [date, names, reps, completed] of history) {
+    data.days[date] = { ...base, names, reps, completed };
+  }
+  data.names = data.days["2026-12-22"].names;
+  data.plannedReps = data.days["2026-12-22"].reps;
+  await page.clock.setFixedTime(new Date("2026-12-22T09:00:00+03:00"));
+  await page.evaluate((b) => localStorage.setItem("quiet-day-v1", JSON.stringify(b)), data);
+  await page.reload();
+  return data;
+}
+
+test("Регистр названий, отметок и ключей повторов не мешает поиску истории", async ({ page }, info) => {
+  const lower = ["приседания", "отжимания", "выпады"];
+  const upper = ["Приседания", "Отжимания", "Выпады"];
+  const before = await loadExerciseHistory(page, [
+    ["2026-12-19", lower, { приседания: "6", отжимания: "40" }, ["приседания"]],
+    ["2026-12-20", upper, { Приседания: "11", отжимания: "9", Выпады: "7" },
+      ["Приседания", "ОТЖИМАНИЯ", "Выпады"]],
+    ["2026-12-21", lower, { приседания: "15", отжимания: "8", выпады: "7" }, ["отжимания"]],
+    ["2026-12-22", upper, { Приседания: "10", Отжимания: "12" }, []],
+  ]);
+  const date = page.locator('input[type="date"]');
+  await date.fill("2026-12-21");
+  await expect(page.locator(".exercise-name")).toHaveText(lower);
+  await expect(historyHint(page, "приседания")).toHaveText("В прошлый раз: 11");
+  await expect(historyHint(page, "отжимания")).toHaveText("В прошлый раз: 9");
+  await expect(historyHint(page, "выпады")).toHaveCount(0);
+  await expect(repeats(page, "приседания")).toHaveValue("15");
+  await expect(done(page, "приседания")).toHaveAttribute("aria-pressed", "false");
+  await expect(done(page, "отжимания")).toHaveAttribute("aria-pressed", "true");
+  await page.locator(".activity").screenshot({ path: info.outputPath("history-case.png") });
+  await date.fill("2026-12-20");
+  await expect(historyHint(page, "Приседания")).toHaveText("В прошлый раз: 6");
+  await expect(historyHint(page, "Отжимания")).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator(".exercise-name")).toHaveText(upper);
+  await expect(historyHint(page, "Приседания")).toHaveText("В прошлый раз: 11");
+  await expect(historyHint(page, "Отжимания")).toHaveText("В прошлый раз: 8");
+  await expect(repeats(page, "Приседания")).toHaveValue("10");
+  await expect(done(page, "Отжимания")).toHaveAttribute("aria-pressed", "false");
+  expect(await readBook(page)).toEqual(before);
+});
+
+test("Регистр в истории: точное совпадение важнее, неоднозначные строки не смешиваются", async ({ page }) => {
+  const variants = ["приседания", "Приседания", "ПРИСЕДАНИЯ", "Отжимания"];
+  const before = await loadExerciseHistory(page, [
+    ["2026-12-19", ["Приседания"], { ПРИСЕДАНИЯ: "4" }, ["приседания"]],
+    ["2026-12-20", variants, { приседания: "7", Приседания: "11", ПРИСЕДАНИЯ: "99" },
+      ["Приседания", "приседания"]],
+    ["2026-12-21", ["Отжимания", "отжимания"], { Отжимания: "", отжимания: "30" }, ["Отжимания"]],
+    ["2026-12-22", variants, { приседания: "3", Приседания: "8", ПРИСЕДАНИЯ: "10" }, ["приседания"]],
+  ]);
+  await expect(page.locator(".previous-reps")).toHaveText([
+    "В прошлый раз: 7", "В прошлый раз: 11", "В прошлый раз: 4",
+  ]);
+  await expect(historyHint(page, "Отжимания")).toHaveCount(0);
+  await expect(done(page, "приседания")).toHaveAttribute("aria-pressed", "true");
+  await expect(done(page, "Приседания")).toHaveAttribute("aria-pressed", "false");
+  expect(await readBook(page)).toEqual(before);
+});
+
 test("Последнее выполнение по названию и дате, правка истории и неизменный план", async ({ page }, info) => {
   const squat = "Приседания";
   const push = "Отжимания";

@@ -59,16 +59,37 @@ function repsFor(names: string[], reps: Day["reps"]) {
   );
 }
 
+function completedReps(day: Day, name: string, lowerName: string) {
+  const matches = (variant: string) => variant.toLowerCase() === lowerName;
+  const marked = day.completed?.filter(matches);
+  if (!marked?.length) return;
+
+  const keys = Object.keys(day.reps ?? {}).filter(matches);
+  // Связываем отметку и число разного регистра лишь у единственной строки.
+  const unique =
+    marked.length === 1 && keys.length === 1 && (day.names ?? []).filter(matches).length <= 1;
+  const alternatives: string[] = [];
+  for (const variant of keys) {
+    if (!unique && !marked.includes(variant)) continue;
+    const count = String(day.reps[variant] ?? "").trim();
+    if (!count || !Number.isInteger(+count) || +count < 0) continue;
+    if (variant === name) return count;
+    alternatives.push(count);
+  }
+  if (alternatives.length === 1) return alternatives[0];
+}
+
 function previousReps(days: Book["days"], date: string, names: string[]) {
   const result = new Map<string, string>();
-  for (const name of ["Приседания", "Отжимания"]) {
-    if (!names.includes(name)) continue;
+  for (const name of names) {
+    const lowerName = name.toLowerCase();
+    if (lowerName !== "приседания" && lowerName !== "отжимания") continue;
     // Дни можно заполнить задним числом, поэтому порядок ключей не задаёт хронологию.
     let latest = "";
     for (const day in days) {
-      if (day >= date || day <= latest || !days[day].completed?.includes(name)) continue;
-      const count = String(days[day].reps?.[name] ?? "").trim();
-      if (!count || !Number.isInteger(+count) || +count < 0) continue;
+      if (day >= date || day <= latest) continue;
+      const count = completedReps(days[day], name, lowerName);
+      if (count === undefined) continue;
       latest = day;
       result.set(name, count);
     }
