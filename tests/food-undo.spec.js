@@ -141,7 +141,7 @@ test(`Подсказка отмены не сдвигает кнопки при 
 
 }
 
-test("Широкое окно вмещает три кнопки питания одной высоты и не меняет обычную ширину", async ({page})=>{
+test("На широких и масштабированных экранах три кнопки питания одной высоты", async ({page})=>{
   const measure = () => page.evaluate(() => {
     const header = document.querySelector(".nutrition h2");
     const box = header.getBoundingClientRect();
@@ -153,10 +153,10 @@ test("Широкое окно вмещает три кнопки питания 
     });
     return { main: main.getBoundingClientRect().width, rem, right:box.right, buttons };
   });
-  for (const [width, height] of [[1536, 864], [1920, 1080], [2560, 1440], [3840, 2160]]) {
+  for (const [width, height] of [[1200, 768], [1229, 768], [1366, 768], [1440, 900], [1500, 940], [1536, 960], [1920, 1080], [2048, 1280], [2560, 1440], [3072, 1920], [3840, 2160]]) {
     await page.setViewportSize({width,height});
     const { main, rem, right, buttons } = await measure();
-    expect(main/rem).toBeCloseTo(128, 1);
+    expect(main).toBeCloseTo(Math.min(width, 128*rem), 0);
     expect(buttons).toHaveLength(3);
     for(const button of buttons) {
       expect(button.icon).toBe(true);
@@ -165,7 +165,7 @@ test("Широкое окно вмещает три кнопки питания 
       expect(button.right).toBeLessThanOrEqual(right + 1);
     }
   }
-  await page.setViewportSize({width:1440,height:1000});
+  await page.setViewportSize({width:1190,height:1000});
   const normal = await measure();
   expect(normal.main/normal.rem).toBeCloseTo(118, 1);
   await page.setViewportSize({width:390,height:844});

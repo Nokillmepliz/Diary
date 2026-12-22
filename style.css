@@ -1419,14 +1419,20 @@ form h2 {
   .hidden-cards li { flex-wrap: wrap; }
 }
 
-/* Full HD и шире: больше места для панели питания, без увеличения текста. */
-@media (min-width: 1536px) {
+/* Ширина окна в CSS-пикселях, а не физическое разрешение монитора. */
+@media (min-width: 1200px) {
   main { max-width: 128rem; }
 
   .nutrition h2 button {
     white-space: nowrap;
     flex-shrink: 0;
   }
+}
+
+/* При масштабировании дисплея места немного меньше: экономим только отступы. */
+@media (min-width: 1200px) and (max-width: 1535px) {
+  .nutrition h2 { gap: .7rem; }
+  .nutrition h2 button { gap: .6rem; padding-inline: .9rem; }
 }
 
 /* Светила меняются вместе с темой, геометрия пейзажа остаётся прежней. */
