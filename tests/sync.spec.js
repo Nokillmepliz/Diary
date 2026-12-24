@@ -512,3 +512,85 @@ test("повторный вход на телефоне закрывает ок�
     await close(page);
   }finally{await context.close();}
 });
+
+test("новый день после перезагрузки без токена и повторного входа",async({browser})=>{
+  const drive=fake();
+  const yesterday=book();
+  yesterday.names=["Приседания"];yesterday.plannedReps={"Приседания":"10"};
+  yesterday.days[day].names=["Приседания"];yesterday.days[day].reps={"Приседания":"10"};
+  yesterday.days[day].note="Вчерашняя заметка";
+  const {context,page}=await setup(browser,drive,"note-rollover",yesterday,true);
+  try{
+    await connect(page,true,true);await sync(page);await close(page);
+    const note=page.getByPlaceholder("Что запомнилось сегодня?");
+    await expect(note).toHaveValue("Вчерашняя заметка");
+    // Повторное открытие того же браузера в новый день, с сохранённой копией
+    // аккаунта, но без действующего токена.
+    await page.clock.setFixedTime(new Date("2026-12-21T07:00:00+03:00"));
+    await page.reload();
+    await expect(page.getByRole("heading",{name:"День 2",exact:true})).toBeVisible();
+    await expect(btn(page,"Статус синхронизации")).toHaveAttribute("data-status","notice");
+    await expect(note).toHaveValue("");
+    await expect(page.getByLabel("Приседания",{exact:true})).toHaveValue("10");
+    await connect(page,false);await expect(panel(page)).toHaveCount(0);
+    await expect(note).toHaveValue("");
+    await btn(page,"Предыдущий день").click();await expect(note).toHaveValue("Вчерашняя заметка");
+    await btn(page,"Следующий день").click();await expect(note).toHaveValue("");
+    expect((await snapshot(page)).book.days["2026-12-21"]?.note??"").toBe("");
+  }finally{await context.close();}
+});
+test("восстановление вкладки из истории на следующий день",async({browser})=>{
+  const drive=fake();const {context,page}=await setup(browser,drive,"note-history",book(),true);
+  try{
+    await connect(page,true,true);await sync(page);await close(page);
+    const note=page.getByPlaceholder("Что запомнилось сегодня?");
+    await note.fill("Заметка, введённая пальцем");
+    await sync(page);await close(page);
+    await note.focus();
+    await page.goto(url+"?second-tab");
+    await page.clock.setFixedTime(new Date("2026-12-21T07:00:00+03:00"));
+    await page.goBack();
+    await expect(page.getByRole("heading",{name:"День 2",exact:true})).toBeVisible();
+    await expect(note).toHaveValue("");
+    await connect(page,false);await expect(panel(page)).toHaveCount(0);
+    await expect(note).toHaveValue("");
+  }finally{await context.close();}
+});
+test("запоздавшее событие старого поля не переносит заметку на новую дату",async({browser})=>{
+  const drive=fake();const {context,page}=await setup(browser,drive,"note-late-input",book(),true);
+  try{
+    await connect(page,true,true);await sync(page);await close(page);
+    const note=page.getByPlaceholder("Что запомнилось сегодня?");
+    await note.fill("Старая заметка");
+    await sync(page);await close(page);
+    const before = await note.elementHandle();
+    await page.clock.setFixedTime(new Date("2026-12-21T07:00:00+03:00"));
+    // Имитируем задержанное событие ввода от мобильной клавиатуры на DOM-узле,
+    // который был создан для вчерашней заметки.
+    await open(page);await close(page);
+    await btn(page,"Сегодня").click();
+    await expect(note).toHaveValue("");
+    const reused=await before.evaluate(el=>el===document.querySelector(".notes textarea"));
+    expect(reused).toBe(false);
+    await before.evaluate(el=>{
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(el,"Старая заметка");
+      el.dispatchEvent(new Event("input",{bubbles:true}));
+    });
+    await expect(note).toHaveValue("");
+    expect((await snapshot(page)).book.days["2026-12-21"]?.note??"").toBe("");
+    await page.reload();await connect(page,false);await expect(note).toHaveValue("");
+    await expect(panel(page)).toHaveCount(0);
+    await expect(note).toHaveAttribute("name","diary-note-2026-12-21");
+    await expect(note).toHaveAttribute("autocomplete","off");
+    // Обычный ввод по новой дате остаётся рабочим и синхронизируется.
+    await note.fill("Новая заметка");
+    await sync(page);await close(page);
+    await btn(page,"Предыдущий день").click();
+    await expect(note).toHaveValue("Старая заметка");
+    await btn(page,"Следующий день").click();
+    await expect(note).toHaveValue("Новая заметка");
+    const j=await snapshot(page);
+    expect(j.book.days[day].note).toBe("Старая заметка");
+    expect(j.book.days["2026-12-21"].note).toBe("Новая заметка");
+  }finally{await context.close();}
+});

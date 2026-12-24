@@ -659,6 +659,9 @@ function App() {
             <Feather /> Мои заметки
           </h2>
           <textarea
+            key={date}
+            name={"diary-note-" + date}
+            autoComplete="off"
             rows={4}
             placeholder="Что запомнилось сегодня?"
             value={d.note}
