@@ -1,6 +1,6 @@
 {
   "name": "quiet-day",
-  "version": "1.24.1",
+  "version": "1.24.2",
   "description": "",
   "scripts": {
     "build": "node build.mjs",

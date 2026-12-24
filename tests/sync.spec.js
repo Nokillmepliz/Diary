@@ -113,7 +113,7 @@ async function connect(page, first, upload=false) {
   await page.waitForFunction(()=>!!window.google?.accounts?.oauth2);
   await btn(page, first ? "Подключить Google Диск" : "Подключить Google снова").click();
   if(first) await btn(page,upload?"Загрузить локальный дневник":"Использовать этот аккаунт").click();
-  else await expect(btn(page,"Синхронизировать сейчас")).toBeEnabled();
+  else await expect.poll(async()=> !await panel(page).count() || await btn(page,"Синхронизировать сейчас").isEnabled()).toBe(true);
 }
 async function sync(page) {
   if(!await panel(page).count())await open(page);
@@ -197,6 +197,7 @@ test("ответ потерян, после перезапуска отправ�
     await page.reload();
     drive.hideNextList();
     await connect(page,false);
+    await expect(panel(page)).toBeVisible(); // Ручная очередь ещё не отправлена.
     drive.hideNextList(); // Даже если список ещё не увидел файл, повтор безопасен.
     await sync(page);
     expect(drive.sent.map(x=>x.id)).toEqual([upload.driveId,upload.driveId]);
@@ -223,6 +224,9 @@ test("удаление против правки даёт выбор и не м�
     await expect(conflicts.locator(".sync-option").filter({hasText:"Удалить запись"})).toBeVisible();
     await expect(conflicts.getByText(/Банан · 150 г/)).toBeVisible();
     expect((await snapshot(phone.page)).book.days[day].note).toBe(a.days[day].note);
+    // Повторный вход при конфликте не должен скрывать диалог.
+    await pc.page.reload(); await connect(pc.page,false);
+    await expect(conflicts).toBeVisible();
     await conflicts.locator(".sync-option").filter({hasText:"Удалить запись"}).getByRole("button").click();
     await sync(pc.page);await sync(phone.page);
     expect((await snapshot(phone.page)).book.days[day].food).toEqual([]);
@@ -283,6 +287,7 @@ test("автоматическая отправка и восстановлен�
     await pc.context.setOffline(false);
     await connect(offline,false);
     await expect.poll(async()=> (await snapshot(offline)).pending.length).toBe(0);
+    await expect(panel(offline)).toHaveCount(0);
     const phone=await setup(browser,drive,"auto",null,true);
     try {
       await connect(phone.page,true);
@@ -331,8 +336,8 @@ test("после перезагрузки виден сохранённый ак
     await expect(btn(pc.page,"Подключить Google снова")).toBeEnabled();
     await close(pc.page);
     await connect(pc.page,false);
-    await expect(panel(pc.page)).toContainText("Google Диск подключён");
-    await expect(panel(pc.page).getByRole("region",{name:"Предпросмотр подключения"})).toHaveCount(0);
+    await expect(panel(pc.page)).toHaveCount(0);
+    await expect(pc.page.getByPlaceholder("Что запомнилось сегодня?")).toBeVisible();
     expect((await snapshot(pc.page)).book.days[day].food.map(x=>x.id)).toEqual(["banana","phone-test"]);
     expect(drive.sent).toHaveLength(uploads);
     await expect(btn(pc.page,"Статус синхронизации")).toHaveAttribute("data-status","synced");
@@ -483,4 +488,27 @@ test("Скрытие карточки синхронизируется толь�
     await send(pc.page);
     expect((await snapshot(pc.page)).book.products[0].hidden).toBeUndefined();
   } finally { await pc.context.close(); await phone.context.close(); await other.context.close(); }
+});
+
+test("повторный вход на телефоне закрывает окно, отказ Google оставляет предупреждение",async({browser})=>{
+  const drive=fake();
+  const {context,page}=await setup(browser,drive,"reconnect-phone",book(),true);
+  try{
+    await connect(page,true,true);await sync(page);await close(page);
+    await page.reload();await open(page);
+    await page.waitForFunction(()=>!!window.google?.accounts?.oauth2);
+    // Нельзя закрывать окно при выбранном другом аккаунте.
+    await page.evaluate(()=>window.testDriveIdentity="different");
+    await btn(page,"Подключить Google снова").click();
+    await expect(panel(page).getByRole("alert")).toContainText("Выбран другой аккаунт");
+    await expect(panel(page)).toBeVisible();
+    await page.evaluate(()=>window.testDriveIdentity="reconnect-phone");
+    await btn(page,"Подключить Google снова").click();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(btn(page,"Статус синхронизации")).toHaveAttribute("data-status","synced");
+    await expect(page.getByPlaceholder("Что запомнилось сегодня?")).toBeVisible();
+    // Само открытие панели для просмотра статуса не запускает автозакрытие.
+    await open(page);await expect(panel(page)).toBeVisible();
+    await close(page);
+  }finally{await context.close();}
 });

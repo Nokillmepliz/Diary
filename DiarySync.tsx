@@ -24,6 +24,7 @@ export function DiarySync({ sync, book, close, local, auto, setAuto }: Props) {
   const [client,setClient] = useState(()=>sync.account?.client || configured());
   const [ready,setReady] = useState(false);
   const [pending,setPending] = useState(false);
+  const [closeAfterReconnect,setCloseAfterReconnect] = useState(false);
   const [preview,setPreview] = useState<Connection | null>(null);
   const [askMerge,setAskMerge] = useState(false);
   const [error,setError] = useState("");
@@ -39,6 +40,19 @@ export function DiarySync({ sync, book, close, local, auto, setAuto }: Props) {
       (e)=>{ if (active) setError(e.message); });
     return ()=>{ active=false; };
   },[client]);
+  // Only a successful explicit reconnect can dismiss the dialog. Keep
+  // warnings visible and never dismiss during unresolved or manual uploads.
+  useEffect(()=>{
+    if (!closeAfterReconnect || pending) return;
+    if (error || sync.error || sync.conflicts.length || !sync.authorized || (!auto && sync.pending > 0)) {
+      setCloseAfterReconnect(false);
+      return;
+    }
+    if (sync.badge === "synced" && !sync.busy) {
+      setCloseAfterReconnect(false);
+      closePanel();
+    }
+  },[closeAfterReconnect,pending,error,sync.error,sync.conflicts.length,sync.authorized,sync.pending,sync.badge,sync.busy,auto]);
   const localCandidate=!sync.account ? book : null;
   const title=preview?.drive.account.email || "выбранный Google-аккаунт";
 
@@ -75,7 +89,10 @@ export function DiarySync({ sync, book, close, local, auto, setAuto }: Props) {
       return sync.prepare(drive);
     }).then(connection=>{
       if (!mounted.current) return;
-      if (sync.account && sameAccount(sync.account,connection.drive.account)) enable(false,connection);
+      if (sync.account && sameAccount(sync.account,connection.drive.account)) {
+        enable(false,connection);
+        if (reconnect) setCloseAfterReconnect(true);
+      }
       else { setAskMerge(false); setPreview(connection); }
     }).catch((e)=>{ if(mounted.current) setError(e instanceof Error ? e.message : "Не удалось подключить Диск."); })
       .finally(()=>{ if(mounted.current) setPending(false); });
