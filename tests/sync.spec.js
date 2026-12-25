@@ -594,3 +594,36 @@ test("запоздавшее событие старого поля не пер�
     expect(j.book.days["2026-12-21"].note).toBe("Новая заметка");
   }finally{await context.close();}
 });
+
+test("восстановленный браузером текст не записывается в новый день без ввода пользователя",async({browser})=>{
+  const drive=fake(), previous=book();
+  const oldNote="Заметка несколько дней назад";
+  previous.days[day].note=oldNote;
+  const {context,page}=await setup(browser,drive,"note-restored-whole",previous);
+  try{
+    await connect(page,true,true);await sync(page);await close(page);
+    const date="2026-12-25";
+    await page.clock.setFixedTime(new Date(date+"T03:25:54+03:00"));
+    await page.reload();
+    const note=page.getByPlaceholder("Что запомнилось сегодня?");
+    await expect(note).toHaveValue("");
+    await expect(btn(page,"Статус синхронизации")).toHaveAttribute("data-status","notice");
+    // Браузер восстановил полное значение и сгенерировал обычный input,
+    // но пользователь не вводил текст на текущей дате.
+    await note.evaluate((el,text)=>{
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(el,text);
+      el.dispatchEvent(new Event("input",{bubbles:true}));
+    },oldNote);
+    await expect(note).toHaveValue("");
+    let j=await snapshot(page);
+    expect(j.book.days[date]?.note??"").toBe("");
+    expect(j.ops.filter(o=>o.key===JSON.stringify(["d",date,"note"])&&o.value===oldNote)).toHaveLength(0);
+    // Намеренный ввод такой же заметки допустим (не фильтруем дубликаты).
+    await note.fill(oldNote);await expect(note).toHaveValue(oldNote);
+    j=await snapshot(page);expect(j.book.days[date].note).toBe(oldNote);
+    await note.fill("");await expect(note).toHaveValue("");
+    j=await snapshot(page);expect(j.book.days[date].note).toBe("");
+    expect(j.book.days[day].note).toBe(oldNote);
+    await connect(page,false);await expect(note).toHaveValue("");
+  }finally{await context.close();}
+});

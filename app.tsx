@@ -658,15 +658,26 @@ function App() {
           <h2>
             <Feather /> Мои заметки
           </h2>
-          <textarea
-            key={date}
-            name={"diary-note-" + date}
-            autoComplete="off"
-            rows={4}
-            placeholder="Что запомнилось сегодня?"
-            value={d.note}
-            onChange={(e) => update({ note: e.target.value })}
-          />
+          <div key={date} id={"diary-note-field-" + date}>
+            <textarea
+              id={"diary-note-" + date}
+              name={"diary-note-" + date}
+              autoComplete="off"
+              rows={4}
+              placeholder="Что запомнилось сегодня?"
+              value={d.note}
+              onChange={(e) => {
+                // Firefox session restore может вернуть значение и отправить
+                // обычное событие input. Не превращаем его в запись дневника.
+                const input = e.nativeEvent;
+                if (!(input instanceof InputEvent) || !input.isTrusted || !input.inputType) {
+                  e.currentTarget.value = d.note;
+                  return;
+                }
+                update({ note: e.currentTarget.value });
+              }}
+            />
+          </div>
         </section>
       </div>
       <footer>Тихий день · v{version}</footer>
