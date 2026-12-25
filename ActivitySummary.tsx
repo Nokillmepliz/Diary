@@ -1,5 +1,6 @@
 import React,{useRef,useState} from "react";
 import {Activity,Check,Feather} from "lucide-react";
+import {ExerciseCoach,CoachSuggestionEditor} from "./ExerciseCoach";
 import {activitySummaryStale,activityTextLimit,defaultActivitySummarySettings,sameActivitySource,
   type ActivityDraft,type ActivitySummary as Report,type ActivitySummarySettings,type ActivityWindow,type activitySummaryInput} from "./activitySummaryModel";
 
@@ -7,10 +8,12 @@ export function ActivitySummaryPreferences({value}: {value?:ActivitySummarySetti
   const initial=useRef(value??defaultActivitySummarySettings).current;
   const [enabled,setEnabled]=useState(initial.enabled);
   const [includeContext,setIncludeContext]=useState(initial.includeContext===true);
+  const [visual,setVisual]=useState(initial.visualSuggestions===true);
   return <fieldset className="daily-summary-preferences activity-summary-preferences">
     <legend>Итоги активности</legend>
     <input type="hidden" name="activitySummaryInitialEnabled" value={initial.enabled?"on":"off"} />
     <input type="hidden" name="activitySummaryInitialContext" value={initial.includeContext?"on":"off"} />
+    <input type="hidden" name="activityCoachInitial" value={initial.visualSuggestions?"on":"off"} />
     <label className="summary-toggle"><input type="checkbox" name="activitySummaryEnabled" checked={enabled}
       onChange={e=>setEnabled(e.currentTarget.checked)} /> Разрешить ежедневный разбор активности</label>
     {enabled&&!initial.enabled&&<label className="summary-toggle">
@@ -18,6 +21,8 @@ export function ActivitySummaryPreferences({value}: {value?:ActivitySummarySetti
     </label>}
     {enabled&&<label className="summary-toggle"><input type="checkbox" name="activitySummaryContext" checked={includeContext}
       onChange={e=>setIncludeContext(e.currentTarget.checked)} /> Учитывать записанный вес и питание, если это уместно</label>}
+    {enabled&&<label className="summary-toggle"><input type="checkbox" name="activityCoachEnabled" checked={visual} onChange={e=>setVisual(e.currentTarget.checked)} /> Показывать карточки вариантов упражнений</label>}
+    {enabled&&visual&&!initial.visualSuggestions&&<label className="summary-toggle"><input type="checkbox" name="activityCoachDevicesUpdated" required /> Все устройства обновлены до версии с карточками упражнений</label>}
     <small>Всегда спокойный, поддерживающий тон. Разбор записанных шагов и отмеченных упражнений; через 7–14 дней при достаточности данных — текстовое наблюдение и посильная альтернатива.</small>
     <p>Перед включением обновите дневник на всех устройствах. Нужен подключённый Google Диск.
       План упражнений не меняется автоматически; сохранённые итоги остаются после отключения.</p>
@@ -40,7 +45,7 @@ export function ActivitySummary({date,past,settings,report,input,canWrite,syncMe
   function openEditor(){
     setError("");setEditor({snapshot:input,expected:report,draft:{assessment:"",advice:"",trend:"",windowDays:0,status:"limited"}});
   }
-  function change(field:keyof ActivityDraft,value:string|ActivityWindow|boolean){
+  function change(field:keyof ActivityDraft,value:string|ActivityWindow|boolean|string[]|undefined){
     setEditor(prev=>prev?{...prev,draft:{...prev.draft,[field]:value}}:prev);
   }
   const trendWindow=editor?.draft.windowDays?input.windows[editor.draft.windowDays]:null;
@@ -59,6 +64,7 @@ export function ActivitySummary({date,past,settings,report,input,canWrite,syncMe
       {report.windowDays>0&&<div><h4>Наблюдения за {report.windowDays} дней</h4><p>{report.trend}</p></div>}
       {report.contextUsed&&<small>Учтён уместный контекст из записей веса и питания.</small>}
       {report.advice&&<div><h4>Посильный совет</h4><p>{report.advice}</p></div>}
+      {!!report.exerciseSuggestions?.length&&<ExerciseCoach ids={report.exerciseSuggestions}/>}
       {report.status==="limited"&&<small>Данных недостаточно для полноценного вывода обо всей активности дня.</small>}
     </>:<p>{!past?"Итог появится не раньше следующего календарного дня.":
       !input.count?"Нет записанных шагов и отметок выполнения. Это не означает, что упражнений или движения не было.":
@@ -101,6 +107,7 @@ export function ActivitySummary({date,past,settings,report,input,canWrite,syncMe
         </>}
         <label>Посильный совет<textarea rows={2} autoComplete="off" required={!!trendWindow} maxLength={activityTextLimit}
           value={editor.draft.advice} onChange={e=>change("advice",e.currentTarget.value)} /></label>
+        {settings.visualSuggestions&&<CoachSuggestionEditor ids={editor.draft.exerciseSuggestions??[]} onChange={ids=>change("exerciseSuggestions",ids.length?ids:undefined)}/>}
         <label>Полнота активности<select aria-label="Полнота активности" value={editor.draft.status}
           disabled={input.incomplete} onChange={e=>change("status",e.currentTarget.value)}>
           <option value="ready">Разбор записанной активности</option><option value="limited">Ограниченный итог</option>

@@ -95,3 +95,19 @@ test("активность: вес и питание только по отде�
  expect(makeActivitySummary(draft,b.activitySummarySettings,changed).contextUsed).toBeUndefined();
  expect(readBackup(formatBackup(b))).toEqual(b);
 });
+
+test("карточки упражнений: известные уникальные ID, разрешение, backup и отдельная операция",()=>{
+ const b=book(),input=activitySummaryInput(b,date),visual={enabled:true,visualSuggestions:true};
+ for(const ids of [[],["fake"],["chair-rise","chair-rise"],["chair-rise","wall-pushup","calf-rise","band-row"],["https://example.com"],{id:"chair-rise"}])
+   expect(()=>makeActivitySummary({...draft,exerciseSuggestions:ids},visual,input)).toThrow();
+ expect(()=>makeActivitySummary({...draft,exerciseSuggestions:["chair-rise"]},settings,input)).toThrow();
+ const report=makeActivitySummary({...draft,exerciseSuggestions:["chair-rise","light-curl"]},visual,input);
+ expect(report.exerciseSuggestions).toEqual(["chair-rise","light-curl"]);
+ expect(makeActivitySummary(draft,visual,input).exerciseSuggestions).toBeUndefined();
+ b.activitySummarySettings=visual;
+ const next={...b,days:{[date]:{...b.days[date],activitySummary:report}}};
+ expect(readBackup(formatBackup(next))).toEqual(next);
+ const base=change(emptyJournal(),b,"pc"),changed=change(base,next,"pc");
+ expect(changed.ops.slice(base.ops.length).map(op=>JSON.parse(op.key))).toEqual([["d",date,"activitySummary"]]);
+ expect(()=>readBackup(JSON.stringify({...next,days:{[date]:{...next.days[date],activitySummary:{...report,exerciseSuggestions:["https://example.com"]}}}}))).toThrow();
+});

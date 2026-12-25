@@ -856,14 +856,20 @@ function App() {
                 const initialActivityEnabled=data.activitySummaryInitialEnabled==="on";
                 const initialActivityContext=data.activitySummaryInitialContext==="on";
                 const activityContext=activityEnabled&&data.activitySummaryContext==="on";
-                const changedActivityPreference=!!book&&(activityEnabled!==initialActivityEnabled||activityContext!==initialActivityContext);
+                const initialCoach=data.activityCoachInitial==="on";
+                const coachEnabled=activityEnabled&&data.activityCoachEnabled==="on";
+                const changedActivityPreference=!!book&&(activityEnabled!==initialActivityEnabled||activityContext!==initialActivityContext||coachEnabled!==initialCoach);
                 if(changedActivityPreference&&(activitySummarySettings.enabled!==initialActivityEnabled||
-                    !!activitySummarySettings.includeContext!==initialActivityContext)){
+                    !!activitySummarySettings.includeContext!==initialActivityContext||!!activitySummarySettings.visualSuggestions!==initialCoach)){
                   const input=e.currentTarget.elements.namedItem("activitySummaryEnabled") as HTMLInputElement|null;
                   if(input){input.setCustomValidity("Настройки итогов активности изменились на другом устройстве. Откройте настройки заново.");input.reportValidity()}
                   return;
                 }
                 if(changedActivityPreference&&activityEnabled&&!initialActivityEnabled&&data.activitySummaryDevicesUpdated!=="on")return;
+                if(changedActivityPreference&&coachEnabled&&!initialCoach&&data.activityCoachDevicesUpdated!=="on")return;
+                delete data.activityCoachInitial;
+                delete data.activityCoachEnabled;
+                delete data.activityCoachDevicesUpdated;
                 delete data.activitySummaryEnabled;
                 delete data.activitySummaryInitialEnabled;
                 delete data.activitySummaryInitialContext;
@@ -878,7 +884,7 @@ function App() {
                 // settings save cannot revert a preference changed remotely.
                 const next={...b,...data,days};
                 if (changedPreference) next.summarySettings={enabled,tone};
-                if(changedActivityPreference)next.activitySummarySettings={enabled:activityEnabled,...(activityContext?{includeContext:true as const}:{})};
+                if(changedActivityPreference)next.activitySummarySettings={enabled:activityEnabled,...(activityContext?{includeContext:true as const}:{}),...(coachEnabled?{visualSuggestions:true as const}:{})};
                 save(next);
                 // За пределами нового диапазона может оказаться только пустой день.
                 if (date < data.start && date < earliest) go(data.start);

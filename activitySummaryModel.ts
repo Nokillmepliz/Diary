@@ -1,13 +1,14 @@
 import type { Book, Day } from "./backup";
+import {isCoachSuggestionIds} from "./coachLibrary";
 
 // Personal activity reviews are stored separately from nutrition, measurements
 // and the exercise plan. This module never generates advice or sends data.
-export type ActivitySummarySettings={enabled:boolean;includeContext?:true};
+export type ActivitySummarySettings={enabled:boolean;includeContext?:true;visualSuggestions?:true};
 export const defaultActivitySummarySettings:ActivitySummarySettings={enabled:false};
 export type ActivityWindow=0|7|14;
 export type ActivityDraft={
   assessment:string; advice:string; trend:string; windowDays:ActivityWindow;
-  status:"ready"|"limited";contextUsed?:boolean;
+  status:"ready"|"limited";contextUsed?:boolean;exerciseSuggestions?:string[];
 };
 export type ActivitySummary=ActivityDraft & {generatedAt:string;sourceSignature:string;trendSignature?:string;contextSignature?:string};
 export const activityTextLimit=1800;
@@ -16,7 +17,8 @@ const text=(v:unknown):v is string=>typeof v==="string"&&v.length<=activityTextL
 const signature=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f]{16}$/.test(v);
 export function isActivitySummarySettings(v:unknown):v is ActivitySummarySettings {
   return record(v)&&typeof v.enabled==="boolean"&&(v.includeContext===undefined||v.includeContext===true)&&
-    Object.keys(v).every(k=>k==="enabled"||k==="includeContext");
+    (v.visualSuggestions===undefined||v.visualSuggestions===true&&v.enabled===true)&&
+    Object.keys(v).every(k=>k==="enabled"||k==="includeContext"||k==="visualSuggestions");
 }
 export function isActivitySummary(v:unknown):v is ActivitySummary {
   if(!record(v)||(v.status!=="ready"&&v.status!=="limited")||
@@ -27,7 +29,8 @@ export function isActivitySummary(v:unknown):v is ActivitySummary {
   if(v.windowDays===0?(!!v.trend.trim()||v.trendSignature!==undefined):
     (!v.trend.trim()||!v.advice.trim()||!signature(v.trendSignature)))return false;
   if(v.contextUsed===true?!signature(v.contextSignature):v.contextUsed!==undefined||v.contextSignature!==undefined)return false;
-  return Object.keys(v).every(k=>["assessment","advice","trend","windowDays","status","generatedAt","sourceSignature","trendSignature","contextUsed","contextSignature"].includes(k));
+  if(v.exerciseSuggestions!==undefined&&!isCoachSuggestionIds(v.exerciseSuggestions))return false;
+  return Object.keys(v).every(k=>["exerciseSuggestions","assessment","advice","trend","windowDays","status","generatedAt","sourceSignature","trendSignature","contextUsed","contextSignature"].includes(k));
 }
 const normalized=(name:string)=>name.trim().toLowerCase();
 const countValue=(raw:unknown):number|null=>{
@@ -125,10 +128,12 @@ export function makeActivitySummary(draft:ActivityDraft,settings:ActivitySummary
   const context=draft.contextUsed===true?input.context?.[draft.windowDays||7]:null;
   if(draft.contextUsed===true&&(!settings.includeContext||!context?.available))
     throw new Error("Для использования веса и питания нужно отдельное разрешение и фактические записи.");
+  if(draft.exerciseSuggestions!==undefined&&(!settings.visualSuggestions||!isCoachSuggestionIds(draft.exerciseSuggestions)))
+    throw new Error("Выберите до трёх известных вариантов упражнений с разрешением на карточки.");
   const value:ActivitySummary={
     assessment:draft.assessment.trim(),advice:draft.advice.trim(),trend:window?draft.trend.trim():"",
     windowDays:draft.windowDays,status:input.incomplete?"limited":draft.status,
-    generatedAt:now.toISOString(),sourceSignature:input.signature,...(window?{trendSignature:window.signature}:{}),
+    generatedAt:now.toISOString(),sourceSignature:input.signature,...(draft.exerciseSuggestions?{exerciseSuggestions:[...draft.exerciseSuggestions]}:{}),...(window?{trendSignature:window.signature}:{}),
     ...(context?{contextUsed:true as const,contextSignature:context.signature}:{}),
   };
   if(!settings.enabled||!input.count||!isActivitySummary(value))

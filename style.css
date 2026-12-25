@@ -1567,3 +1567,19 @@ form h2 {
 .summary-tone-examples dl { margin:.8rem 0; }
 .summary-tone-examples dt { color:var(--accent-quiet); font-weight:600; }
 .summary-tone-examples dd { margin:0 0 .8rem; overflow-wrap:anywhere; }
+.exercise-coach { display:grid; gap:.65rem; margin:1rem 0; min-width:0 }
+.coach-card { border:1px solid var(--line); border-radius:.8rem; padding:.75rem; min-width:0 }
+.coach-card summary { cursor:pointer; font-weight:600; overflow-wrap:anywhere }
+.coach-card summary small,.coach-video small { display:block; font-weight:400; margin:.3rem 0 }
+.coach-card ol { padding-left:1.5rem; line-height:1.6 }
+.coach-card a { color:var(--accent-quiet); overflow-wrap:anywhere }
+.coach-video { display:grid; gap:.5rem; margin-top:.65rem; min-width:0 }
+.coach-video iframe { width:100%; aspect-ratio:16 / 9; border:0; border-radius:.6rem }
+.coach-editor .summary-toggle { margin:.6rem 0 }
+.coach-diagram { margin:.75rem auto; max-width:22rem; width:100%; min-width:0 }
+.coach-diagram svg { display:block; width:100%; height:auto; aspect-ratio:220 / 104; max-height:11rem; color:var(--accent-quiet); background:var(--surface,transparent); border-radius:.6rem }
+.coach-diagram-person,.coach-diagram-support,.coach-diagram-gear { stroke:currentColor; stroke-width:2.7; stroke-linecap:round; stroke-linejoin:round; fill:none }
+.coach-diagram-support { opacity:.5; stroke-width:1.6 }
+.coach-diagram-gear { stroke-width:2; stroke-dasharray:3 2 }
+.coach-diagram text { font-size:9px; fill:currentColor }
+.coach-diagram figcaption { font-size:.8em; margin-top:.3rem; text-align:center }

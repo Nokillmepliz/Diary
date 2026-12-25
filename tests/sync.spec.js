@@ -16,8 +16,8 @@ test.beforeAll(async () => {
   server=http.createServer((req,res)=>{
     const file = new URL(req.url,"http://localhost").pathname.split("/").at(-1) || "Diary.html";
     if (shellUnreachable && file === "Diary.html") { res.destroy(); return; }
-    if (!["Diary.html","sw.js","index.html",...(process.env.QUIETDAY_LEGACY_HTML?["legacy.html"]:[]),...(process.env.QUIETDAY_ACTIVITY_LEGACY_HTML?["activity-legacy.html"]:[])].includes(file)) { res.writeHead(404).end(); return; }
-    const p=file==="legacy.html"?process.env.QUIETDAY_LEGACY_HTML:file==="activity-legacy.html"?process.env.QUIETDAY_ACTIVITY_LEGACY_HTML:path.resolve(__dirname,"..",file);
+    if (!["Diary.html","sw.js","index.html",...(process.env.QUIETDAY_LEGACY_HTML?["legacy.html"]:[]),...(process.env.QUIETDAY_ACTIVITY_LEGACY_HTML?["activity-legacy.html"]:[]),...(process.env.QUIETDAY_COACH_LEGACY_HTML?["coach-legacy.html"]:[])].includes(file)) { res.writeHead(404).end(); return; }
+    const p=file==="legacy.html"?process.env.QUIETDAY_LEGACY_HTML:file==="activity-legacy.html"?process.env.QUIETDAY_ACTIVITY_LEGACY_HTML:file==="coach-legacy.html"?process.env.QUIETDAY_COACH_LEGACY_HTML:path.resolve(__dirname,"..",file);
     if (!fs.existsSync(p)) {res.writeHead(404).end();return;}
     res.setHeader("Content-Type",file.endsWith(".js")?"text/javascript":"text/html; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
@@ -1040,4 +1040,70 @@ test("итоги активности: необязательный контек
     expect(j.book.days[day].activitySummary.contextUsed).toBeUndefined();
     expect(j.book.days[day].food[0].g).toBe(150);
   }finally{await context.close()}
+});
+
+test("карточки упражнений: отдельное согласие, синхронизация, видео только после клика",async({browser})=>{
+ const drive=fake(),initial=activityBook();initial.activitySummarySettings={enabled:true};
+ const pc=await setup(browser,drive,"activity-coach",initial),phone=await setup(browser,drive,"activity-coach",null,true);
+ try{
+  await connect(pc.page,true,true);await sync(pc.page);await close(pc.page);
+  await btn(pc.page,"Настройки").click();
+  const consent=pc.page.getByRole("checkbox",{name:"Показывать карточки вариантов упражнений"});
+  await expect(consent).not.toBeChecked();await consent.check();
+  const confirm=pc.page.getByRole("checkbox",{name:"Все устройства обновлены до версии с карточками упражнений"});
+  await expect(confirm).not.toBeChecked();await confirm.check();await btn(pc.page,"Сохранить").click();
+  await sync(pc.page);await close(pc.page);await openReviewDate(pc.page);
+  await btn(pc.page,"Записать итог активности").click();
+  await pc.page.getByLabel("Оценка активности",{exact:true}).fill("Подготовлено по фактическим записям.");
+  await pc.page.getByText("Предложить варианты упражнений (необязательно)",{exact:true}).click();
+  await pc.page.getByRole("checkbox",{name:/Вставание со стула/}).check();
+  await pc.page.getByRole("checkbox",{name:/Сгибание рук с лёгким весом/}).check();
+  await pc.page.getByRole("checkbox",{name:/Подъём на носки/}).check();
+  await expect(pc.page.getByRole("checkbox",{name:/Отжимания от стены/})).toBeDisabled();
+  await pc.page.getByRole("checkbox",{name:/Подъём на носки/}).uncheck();
+  const before=(await snapshot(pc.page)).book.days[day];
+  let videoRequests=0;await pc.page.route("https://www.youtube-nocookie.com/**",route=>{videoRequests++;return route.fulfill({body:"Video test placeholder",contentType:"text/html"})});
+  await btn(pc.page,"Сохранить итог активности").click();
+  const saved=(await snapshot(pc.page)).book.days[day];
+  expect(saved).toEqual({...before,activitySummary:saved.activitySummary});
+  expect(saved.activitySummary.exerciseSuggestions).toEqual(["chair-rise","light-curl"]);
+  const coach=pc.page.getByRole("region",{name:"Варианты упражнений"});
+  await expect(coach.locator("iframe")).toHaveCount(0);expect(videoRequests).toBe(0);
+  await coach.locator("summary").filter({hasText:"Вставание со стула"}).click();
+  await expect(coach.getByRole("img",{name:/Упрощённая схема/}).first()).toBeVisible();
+  expect((await coach.getByRole("img",{name:/Упрощённая схема/}).first().boundingBox()).height).toBeGreaterThan(75);
+  await expect(coach.locator("iframe")).toHaveCount(0);expect(videoRequests).toBe(0);
+  if(process.env.QUIETDAY_COACH_SCREENSHOTS)await coach.screenshot({path:process.env.QUIETDAY_COACH_SCREENSHOTS+"/actual-desktop.png"});
+  await coach.getByRole("button",{name:/Показать видео/}).click();
+  await expect(coach.locator("iframe")).toHaveAttribute("src","https://www.youtube-nocookie.com/embed/Dg20pIkkzh8?autoplay=0&rel=0");
+  await expect.poll(()=>videoRequests).toBe(1);
+  await coach.locator("summary").filter({hasText:"Вставание со стула"}).click();await expect(coach.locator("iframe")).toHaveCount(0);
+  await sync(pc.page);await close(pc.page);
+  await connect(phone.page,true);await close(phone.page);await openReviewDate(phone.page);
+  await expect(phone.page.getByRole("region",{name:"Варианты упражнений"})).toContainText("Сгибание рук с лёгким весом");
+  expect((await snapshot(phone.page)).book.days[day].activitySummary).toEqual(saved.activitySummary);
+  const mobileCoach=phone.page.getByRole("region",{name:"Варианты упражнений"});
+  await mobileCoach.locator("summary").filter({hasText:"Вставание со стула"}).click();
+  await expect(mobileCoach.getByRole("img",{name:/Упрощённая схема/}).first()).toBeVisible();
+  expect(await mobileCoach.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  if(process.env.QUIETDAY_COACH_SCREENSHOTS)await mobileCoach.screenshot({path:process.env.QUIETDAY_COACH_SCREENSHOTS+"/actual-mobile.png"});
+ }finally{await pc.context.close();await phone.context.close()}
+});
+
+test("карточки упражнений: версия без поддержки карточек не затирает журнал после нового opt-in",async({browser})=>{
+ test.skip(!process.env.QUIETDAY_COACH_LEGACY_HTML,"Нужна предыдущая сборка до карточек.");
+ const drive=fake(),initial=activityBook();initial.activitySummarySettings={enabled:true};
+ const pc=await setup(browser,drive,"coach-legacy",initial),old=await setup(browser,drive,"coach-legacy",null,true);
+ try{
+  await connect(pc.page,true,true);await sync(pc.page);await close(pc.page);
+  await old.page.goto(url.replace("Diary.html","coach-legacy.html"));await connect(old.page,true);await close(old.page);
+  const before=(await snapshot(old.page)).book;
+  await btn(pc.page,"Настройки").click();
+  await pc.page.getByRole("checkbox",{name:"Показывать карточки вариантов упражнений"}).check();
+  await pc.page.getByRole("checkbox",{name:"Все устройства обновлены до версии с карточками упражнений"}).check();
+  await btn(pc.page,"Сохранить").click();await sync(pc.page);await close(pc.page);
+  const sent=drive.sent.length;await open(old.page);await btn(old.page,"Синхронизировать сейчас").click();
+  await expect(panel(old.page).getByRole("alert")).toBeVisible();
+  expect((await snapshot(old.page)).book).toEqual(before);expect(drive.sent).toHaveLength(sent);
+ }finally{await pc.context.close();await old.context.close()}
 });
