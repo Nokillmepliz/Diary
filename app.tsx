@@ -103,6 +103,57 @@ function previousReps(days: Book["days"], date: string, names: string[]) {
   return result;
 }
 
+// A blank, invalid or zero reading is not a recorded weighing.
+function weightInTenths(raw: string): number | undefined {
+  const number = normalizeWeight(raw);
+  if (!/^\d+(?:\.\d+)?$/.test(number)) return;
+  const value = Number(number);
+  const tenths = Math.round(value * 10);
+  if (!Number.isFinite(tenths) || tenths <= 0) return;
+  return tenths;
+}
+
+function previousWeighing(days: Book["days"], date: string) {
+  // History may be edited retrospectively: choose by date, not insertion order.
+  let previous: { date: string; tenths: number } | undefined;
+  for (const [day, value] of Object.entries(days)) {
+    if (day >= date || (previous && day <= previous.date)) continue;
+    const tenths = weightInTenths(value.weight);
+    if (tenths !== undefined) previous = { date: day, tenths };
+  }
+  return previous;
+}
+
+const formatKilograms = (tenths: number) => (Math.abs(tenths) / 10).toLocaleString("ru-RU") + " кг";
+function WeightComparison({ days, date, current }: {
+  days: Book["days"];
+  date: string;
+  current: string;
+}) {
+  const previous = previousWeighing(days, date);
+  const measured = weightInTenths(current);
+  const delta = previous && measured !== undefined ? measured - previous.tenths : undefined;
+  const yesterday = new Date(Date.parse(date) - 86400000).toISOString().slice(0, 10);
+  const priorLabel = previous?.date === yesterday ? "Вчера" : "Предыдущий вес";
+  const priorDate = previous && previous.date !== yesterday
+    ? new Date(previous.date + "T12:00").toLocaleDateString("ru-RU")
+    : "";
+  const direction = delta === undefined ? "missing" : delta < 0 ? "down" : delta > 0 ? "up" : "same";
+  return (
+    <div className="weight-comparison">
+      <span className="previous-weight">
+        {priorLabel}{priorDate && <> <span className="previous-weight-date">({priorDate})</span></>}:{" "}
+        <b>{previous ? formatKilograms(previous.tenths) : "—"}</b>
+      </span>
+      <span className="weight-change">
+        Изменение: <b className="weight-delta" data-direction={direction}>
+          {delta === undefined ? "—" : (delta < 0 ? "−" : delta > 0 ? "+" : "") + formatKilograms(delta)}
+        </b>
+      </span>
+    </div>
+  );
+}
+
 function StartDateField({ start, earliest }: { start: string; earliest: string }) {
   const [value, setValue] = state(start);
   const max = today();
@@ -571,6 +622,7 @@ function App() {
             />
             <span className="weight-unit">кг</span>
           </label>
+          <WeightComparison days={b.days} date={date} current={d.weight} />
           <WeightProgress
             start={b.initial}
             goal={b.target}

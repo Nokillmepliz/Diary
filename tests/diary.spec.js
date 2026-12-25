@@ -52,7 +52,8 @@ test("Утренний вес по датам и после перезагруз
   await weight.pressSequentially("127,5");
   await weight.blur();
   await checkToday();
-  expect((await hero.boundingBox()).height).toBeLessThanOrEqual(136);
+  // Сравнение с предыдущим замером добавляет одну компактную строку в шапку.
+  expect((await hero.boundingBox()).height).toBeLessThanOrEqual(165);
 
   await back.click();
   await expect(date).toHaveValue("2026-12-19");

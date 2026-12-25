@@ -94,6 +94,20 @@ function PortionMenu({ item, position, length, onMove, onRepeat, onClose }: {
   );
 }
 
+function MealTotals({ food }: { food: Item[] }) {
+  // Same aggregation/rounding as the totals of the selected date, scoped to this group.
+  const [kcal, protein, fat, carb] = total(food);
+  return (
+    <div className="meal-totals" role="group"
+      aria-label={`Калорийность ${kcal} ккал, белки ${protein} г, жиры ${fat} г, углеводы ${carb} г`}>
+      <b className="meal-kcal" aria-hidden="true">{kcal} ккал</b>
+      <span className="meal-protein" aria-hidden="true">Б {protein}</span>
+      <span className="meal-fat" aria-hidden="true">Ж {fat}</span>
+      <span className="meal-carb" aria-hidden="true">У {carb}</span>
+    </div>
+  );
+}
+
 export function MealGroups({ food, onReorder, onSaveCopy, highlighted, children }: {
   food: Item[];
   onReorder: (items: Item[], movedId: string) => boolean;
@@ -177,7 +191,10 @@ export function MealGroups({ food, onReorder, onSaveCopy, highlighted, children 
           <div className="meal" role="group" aria-labelledby={"meal-" + meal} key={meal}
             data-meal={meal} data-target={over || undefined}
             data-insert-end={over && !preview?.before || undefined}>
-            <h3 id={"meal-" + meal}>{labels[meal]}</h3>
+            <div className="meal-heading">
+              <h3 id={"meal-" + meal}>{labels[meal]}</h3>
+              {!!entries.length && <MealTotals food={entries.map(({ item }) => item)} />}
+            </div>
             {!entries.length && <small className="empty-meal">Перенесите сюда</small>}
             {entries.map(({ item, index, id }, position) => (
               <div className={"line meal-row" + (highlighted?.has(index) ? " macro-source" : "")}
