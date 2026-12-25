@@ -1554,3 +1554,16 @@ form h2 {
 .summary-editor label { display:grid; gap:.4rem; }
 .summary-editor textarea, .summary-editor select { width:100%; min-width:0; }
 .daily-summary .summary-basis { font-size:.9em; }
+
+/* Private activity assessment, independent of the nutrition report. */
+.activity-summary { margin-top:1.8rem; padding:1.3rem; border:1px solid var(--line); border-radius:1.2rem; min-width:0; overflow-wrap:anywhere; }
+.activity-summary h3 { margin:0 0 .8rem; display:flex; align-items:center; gap:.6rem; }
+.activity-summary h3 svg { color:var(--accent-quiet); width:1.9rem; height:1.9rem; }
+.activity-summary h4 { margin:1.1rem 0 .25rem; }
+.activity-summary p { margin:.5rem 0 1rem; white-space:pre-wrap; }
+.activity-summary .summary-basis { font-size:.9em; }
+.summary-tone-examples { margin:.8rem 0; border-top:1px solid var(--line); padding-top:.7rem; }
+.summary-tone-examples summary { cursor:pointer; font-weight:600; }
+.summary-tone-examples dl { margin:.8rem 0; }
+.summary-tone-examples dt { color:var(--accent-quiet); font-weight:600; }
+.summary-tone-examples dd { margin:0 0 .8rem; overflow-wrap:anywhere; }

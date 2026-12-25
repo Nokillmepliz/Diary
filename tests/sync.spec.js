@@ -16,8 +16,8 @@ test.beforeAll(async () => {
   server=http.createServer((req,res)=>{
     const file = new URL(req.url,"http://localhost").pathname.split("/").at(-1) || "Diary.html";
     if (shellUnreachable && file === "Diary.html") { res.destroy(); return; }
-    if (!["Diary.html","sw.js","index.html",...(process.env.QUIETDAY_LEGACY_HTML?["legacy.html"]:[])].includes(file)) { res.writeHead(404).end(); return; }
-    const p=file==="legacy.html"?process.env.QUIETDAY_LEGACY_HTML:path.resolve(__dirname,"..",file);
+    if (!["Diary.html","sw.js","index.html",...(process.env.QUIETDAY_LEGACY_HTML?["legacy.html"]:[]),...(process.env.QUIETDAY_ACTIVITY_LEGACY_HTML?["activity-legacy.html"]:[])].includes(file)) { res.writeHead(404).end(); return; }
+    const p=file==="legacy.html"?process.env.QUIETDAY_LEGACY_HTML:file==="activity-legacy.html"?process.env.QUIETDAY_ACTIVITY_LEGACY_HTML:path.resolve(__dirname,"..",file);
     if (!fs.existsSync(p)) {res.writeHead(404).end();return;}
     res.setHeader("Content-Type",file.endsWith(".js")?"text/javascript":"text/html; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
@@ -824,4 +824,220 @@ test("итоги дня: токен, истёкший между открыти�
     expect((await snapshot(page)).book.days[day].dailySummary).toBeUndefined();
     await expect(reviewRegion(page)).toContainText(/подключите/i);
   }finally{await context.close();}
+});
+
+const activityRegion=page=>page.locator(".activity-summary");
+const activityBook=()=>{const b=book();Object.assign(b.days[day],{steps:"0",names:["Приседания","Отжимания"],reps:{"Приседания":"5","Отжимания":"10"},completed:["Приседания"],note:"Моя отдельная заметка"});return b};
+async function setActivityPreference(page,enabled){
+  await btn(page,"Настройки").click();
+  const toggle=page.getByRole("checkbox",{name:"Разрешить ежедневный разбор активности"});
+  if(enabled){
+    await toggle.check();
+    await page.getByRole("checkbox",{name:"Все устройства обновлены до версии с итогами активности"}).check();
+  }else await toggle.uncheck();
+  await btn(page,"Сохранить").click();
+}
+async function enterActivity(page,assessment,windowDays=0){
+  await btn(page,"Записать итог активности").click();
+  const form=page.getByRole("form",{name:"Запись итога активности"});
+  await expect(form.getByLabel("Полнота активности")).toHaveValue("limited");
+  await form.getByLabel("Оценка активности",{exact:true}).fill(assessment);
+  if(await form.getByLabel("Полнота активности").isEnabled())await form.getByLabel("Полнота активности").selectOption("ready");
+  if(windowDays){
+    await form.getByLabel("Период наблюдения").selectOption(String(windowDays));
+    await form.getByLabel("Наблюдения за период",{exact:true}).fill("Повторяются отмеченные приседания. По незаписанным дням выводов нет.");
+    await form.getByLabel("Посильный совет",{exact:true}).fill("При желании чередовать привычные упражнения с спокойной прогулкой.");
+  }
+  await btn(page,"Сохранить итог активности").click();
+}
+
+test("итоги активности: отдельный opt-in, явный ноль шагов, отмеченные упражнения, синхронизация и смена профиля",async({browser})=>{
+  const drive=fake(),initial=activityBook();
+  const pc=await setup(browser,drive,"activity-review",initial),phone=await setup(browser,drive,"activity-review",null,true);
+  try{
+    await expect(activityRegion(pc.page)).toHaveCount(0);
+    await connect(pc.page,true,true);await sync(pc.page);await close(pc.page);
+    expect(drive.sent.flatMap(x=>x.batch.ops).some(o=>/activitySummary/.test(o.key))).toBe(false);
+    await btn(pc.page,"Настройки").click();
+    await pc.page.getByText("Примеры четырёх тонов на одном вымышленном дне",{exact:true}).click();
+    const examples=pc.page.locator(".summary-tone-examples");
+    await expect(examples.locator("dt")).toHaveText(["Мягкий","Сбалансированный","Прямой","Без прикрас"]);
+    await expect(examples).toContainText("не ваши записи");
+    await pc.page.getByRole("checkbox",{name:"Разрешить ежедневный разбор активности"}).check();
+    await expect(pc.page.getByRole("checkbox",{name:"Учитывать записанный вес и питание, если это уместно"})).not.toBeChecked();
+    // Saving without the explicit all-device acknowledgement must keep the form open.
+    await btn(pc.page,"Сохранить").click();
+    await expect(pc.page.getByRole("checkbox",{name:"Все устройства обновлены до версии с итогами активности"})).toBeVisible();
+    await pc.page.getByRole("checkbox",{name:"Все устройства обновлены до версии с итогами активности"}).check();
+    await btn(pc.page,"Сохранить").click();
+    await sync(pc.page);await close(pc.page);
+    await expect(activityRegion(pc.page)).toContainText("Сегодня ещё не закончилось");
+    await openReviewDate(pc.page);
+    await expect(activityRegion(pc.page)).toHaveAttribute("data-activity-summary-status","pending");
+    await expect(activityRegion(pc.page)).toContainText("Шаги: 0; отмечено упражнений: 1");
+    await expect(activityRegion(pc.page)).toContainText("Неотмеченные упражнения не считаются пропущенными");
+    const before=(await snapshot(pc.page)).book.days[day];
+    await enterActivity(pc.page,"Записаны шаги и отмечено одно упражнение.");
+    await expect(activityRegion(pc.page)).toHaveAttribute("data-activity-summary-status","ready");
+    await expect(activityRegion(pc.page)).toContainText("Изменения ещё не подтверждены на Диске");
+    const j=await snapshot(pc.page),report=j.book.days[day].activitySummary;
+    expect(report).toMatchObject({assessment:"Записаны шаги и отмечено одно упражнение.",status:"ready",windowDays:0,generatedAt:"2026-12-21T09:00:00.000Z"});
+    expect(j.book.summarySettings).toBeUndefined();expect(j.book.activitySummarySettings).toEqual({enabled:true});
+    expect(j.ops.filter(o=>j.pending.includes(o.id)).map(o=>JSON.parse(o.key))).toEqual([["d",day,"activitySummary"]]);
+    const {activitySummary,...rest}=j.book.days[day];expect(rest).toEqual(before);
+    await sync(pc.page);await close(pc.page);
+    await connect(phone.page,true);await close(phone.page);await openReviewDate(phone.page);
+    await expect(activityRegion(phone.page)).toContainText(report.assessment);
+    expect((await snapshot(phone.page)).book.days[day].activitySummary).toEqual(report);
+    expect(await phone.page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+    await phone.page.reload();await openReviewDate(phone.page);
+    await expect(activityRegion(phone.page)).toContainText(report.assessment);
+    const completion=phone.page.getByRole("button",{name:"Выполнено — Приседания"});
+    await completion.click();await expect(activityRegion(phone.page)).toHaveAttribute("data-activity-summary-status","stale");
+    await completion.click();await expect(activityRegion(phone.page)).toHaveAttribute("data-activity-summary-status","ready");
+    expect((await snapshot(phone.page)).book.days[day].activitySummary).toEqual(report);
+    await sync(phone.page);await close(phone.page);await sync(pc.page);await close(pc.page);
+    await setActivityPreference(pc.page,false);await sync(pc.page);await close(pc.page);
+    await expect(activityRegion(pc.page)).toContainText("Ежедневный разбор отключён");
+    expect((await snapshot(pc.page)).book.days[day].activitySummary).toEqual(report);
+    await pc.page.getByRole("button",{name:"Сегодня",exact:true}).click();await expect(activityRegion(pc.page)).toHaveCount(0);
+    await pc.page.evaluate(()=>window.testDriveIdentity="another-activity-account");
+    await open(pc.page);await btn(pc.page,"Сменить аккаунт").click();await btn(pc.page,"Использовать этот аккаунт").click();
+    expect((await snapshot(pc.page)).book).toBeNull();await expect(activityRegion(pc.page)).toHaveCount(0);
+  }finally{await pc.context.close();await phone.context.close()}
+});
+
+test("итоги активности: незаполненная активность не является пропуском, шаги без отметок дают ограниченный итог",async({browser})=>{
+  const drive=fake(),initial=activityBook();initial.activitySummarySettings={enabled:true};initial.days[day].steps="";initial.days[day].completed=[];
+  const {context,page}=await setup(browser,drive,"activity-limited",initial);
+  try{
+    await openReviewDate(page);await expect(activityRegion(page)).toHaveAttribute("data-activity-summary-status","empty");
+    await expect(activityRegion(page)).toContainText("Это не означает, что упражнений или движения не было");
+    await expect(btn(page,"Записать итог активности")).toHaveCount(0);
+    await page.getByRole("spinbutton",{name:/Шаги/}).fill("0");
+    await expect(activityRegion(page)).toContainText("Шаги: 0; отмечено упражнений: 0");
+    await expect(btn(page,"Записать итог активности")).toBeDisabled();
+    await connect(page,true,true);await sync(page);await close(page);
+    await btn(page,"Записать итог активности").click();
+    await expect(page.getByRole("checkbox",{name:/В тексте учтён уместный контекст/})).toHaveCount(0);
+    await expect(page.getByLabel("Полнота активности")).toBeDisabled();await expect(page.getByLabel("Полнота активности")).toHaveValue("limited");
+    await expect(page.getByLabel("Период наблюдения").locator("option[value='7']")).toBeDisabled();
+    await expect(page.getByLabel("Период наблюдения").locator("option[value='14']")).toBeDisabled();
+    await page.getByLabel("Оценка активности",{exact:true}).fill("Записано измерение шагов, данных об упражнениях нет.");
+    await btn(page,"Сохранить итог активности").click();
+    await expect(activityRegion(page)).toHaveAttribute("data-activity-summary-status","limited");
+    expect((await snapshot(page)).book.days[day].activitySummary.status).toBe("limited");
+  }finally{await context.close()}
+});
+
+test("итоги активности: тренд за 7 дней сохраняется текстом, изменение истории и упражнения помечает его устаревшим",async({browser})=>{
+  const drive=fake(),initial=activityBook();initial.activitySummarySettings={enabled:true};initial.start="2026-12-14";
+  for(let n=14;n<20;n++)initial.days["2026-12-"+n]={...structuredClone(initial.days[day]),food:[],note:"",steps:"3000"};
+  const pc=await setup(browser,drive,"activity-trend",initial),phone=await setup(browser,drive,"activity-trend",null,true);
+  try{
+    await connect(pc.page,true,true);await sync(pc.page);await close(pc.page);
+    await connect(phone.page,true);await close(phone.page);
+    await openReviewDate(pc.page);await enterActivity(pc.page,"Отмечено упражнение.",7);
+    await expect(activityRegion(pc.page)).toContainText("Наблюдения за 7 дней");
+    await expect(activityRegion(pc.page)).toContainText("Повторяются отмеченные приседания");
+    const report=(await snapshot(pc.page)).book.days[day].activitySummary;
+    expect(report.windowDays).toBe(7);expect(report.trendSignature).toMatch(/^[a-f0-9]{16}$/);
+    await sync(pc.page);await close(pc.page);await sync(phone.page);await close(phone.page);
+    await openReviewDate(phone.page,"2026-12-14");
+    await phone.page.getByRole("spinbutton",{name:/Шаги/}).fill("3500");
+    await sync(phone.page);await close(phone.page);await sync(pc.page);await close(pc.page);
+    await expect(activityRegion(pc.page)).toHaveAttribute("data-activity-summary-status","stale");
+    expect((await snapshot(pc.page)).book.days[day].activitySummary).toEqual(report);
+    await btn(pc.page,"Обновить итог активности").click();
+    await pc.page.getByLabel("Оценка активности",{exact:true}).fill("Новый итог");
+    await pc.page.getByLabel("Период наблюдения").selectOption("7");
+    await phone.page.locator(".hero-date input[type=date]").fill("2026-12-15");
+    await phone.page.getByRole("spinbutton",{name:/Шаги/}).fill("3600");
+    await sync(phone.page);await sync(pc.page);await close(pc.page);
+    await expect(activityRegion(pc.page)).toContainText("Записи изменились во время редактирования");
+    await expect(btn(pc.page,"Сохранить итог активности")).toBeDisabled();
+    expect((await snapshot(pc.page)).book.days[day].activitySummary).toEqual(report);
+  }finally{await pc.context.close();await phone.context.close()}
+});
+
+test("итоги активности: конкурентные оценки конфликтуют отдельно, заметка и записи питания не стираются",async({browser})=>{
+  const drive=fake(),initial=activityBook();initial.activitySummarySettings={enabled:true};
+  const pc=await setup(browser,drive,"activity-conflict",initial),phone=await setup(browser,drive,"activity-conflict",null,true);
+  try{
+    await connect(pc.page,true,true);await sync(pc.page);await close(pc.page);await connect(phone.page,true);await close(phone.page);
+    await openReviewDate(pc.page);await openReviewDate(phone.page);
+    await enterActivity(pc.page,"Первый вариант активности");await enterActivity(phone.page,"Второй вариант активности");
+    await phone.page.getByPlaceholder("Что запомнилось сегодня?").fill("Отдельная заметка");
+    await sync(pc.page);await sync(phone.page);await sync(pc.page);
+    const conflicts=pc.page.getByRole("region",{name:"Конфликты синхронизации"});
+    await expect(conflicts.locator("fieldset")).toHaveCount(1);await expect(conflicts.locator("legend")).toHaveText(day+" · итог активности");
+    await expect(conflicts).toContainText("Первый вариант активности");await expect(conflicts).toContainText("Второй вариант активности");
+    expect((await snapshot(pc.page)).book.days[day].note).toBe("Отдельная заметка");
+    expect((await snapshot(pc.page)).book.days[day].food).toEqual(initial.days[day].food);
+    expect((await snapshot(pc.page)).book.days[day].completed).toEqual(initial.days[day].completed);
+    await conflicts.locator(".sync-option").filter({hasText:"Первый вариант активности"}).getByRole("button").click();
+    await sync(pc.page);await sync(phone.page);await close(phone.page);
+    await expect(activityRegion(phone.page)).toContainText("Первый вариант активности");
+    await expect(activityRegion(phone.page)).not.toContainText("Второй вариант активности");
+  }finally{await pc.context.close();await phone.context.close()}
+});
+
+test("итоги активности: истёкший токен блокирует запись, предыдущая сборка прекращает синхронизацию без потери данных",async({browser})=>{
+  test.skip(!process.env.QUIETDAY_ACTIVITY_LEGACY_HTML,"Нужна предыдущая сборка до итогов активности.");
+  const drive=fake(),initial=activityBook();const pc=await setup(browser,drive,"activity-legacy",initial),old=await setup(browser,drive,"activity-legacy",null,true);
+  try{
+    await connect(pc.page,true,true);await sync(pc.page);await close(pc.page);
+    await old.page.goto(url.replace("Diary.html","activity-legacy.html"));await connect(old.page,true);await close(old.page);
+    const before=(await snapshot(old.page)).book;
+    await setActivityPreference(pc.page,true);await sync(pc.page);await close(pc.page);
+    const sent=drive.sent.length;await open(old.page);await btn(old.page,"Синхронизировать сейчас").click();
+    await expect(panel(old.page).getByRole("alert")).toContainText("Неизвестный тип изменения");
+    expect((await snapshot(old.page)).book).toEqual(before);expect(drive.sent).toHaveLength(sent);
+    await openReviewDate(pc.page);await btn(pc.page,"Записать итог активности").click();
+    await pc.page.getByLabel("Оценка активности",{exact:true}).fill("Не должно сохраниться");
+    await pc.page.clock.setFixedTime(new Date("2026-12-21T14:00:00+03:00"));
+    await btn(pc.page,"Сохранить итог активности").click();
+    expect((await snapshot(pc.page)).book.days[day].activitySummary).toBeUndefined();
+    await expect(activityRegion(pc.page)).toContainText(/подключите/i);
+  }finally{await pc.context.close();await old.context.close()}
+});
+
+test("итоги активности: необязательный контекст питания и веса отделён от ежедневной оценки",async({browser})=>{
+  const drive=fake(),initial=activityBook();const {context,page}=await setup(browser,drive,"activity-context",initial);
+  try{
+    await connect(page,true,true);await sync(page);await close(page);
+    await btn(page,"Настройки").click();
+    await page.getByRole("checkbox",{name:"Разрешить ежедневный разбор активности"}).check();
+    await page.getByRole("checkbox",{name:"Все устройства обновлены до версии с итогами активности"}).check();
+    const consent=page.getByRole("checkbox",{name:"Учитывать записанный вес и питание, если это уместно"});
+    await expect(consent).not.toBeChecked();await consent.check();await btn(page,"Сохранить").click();
+    await sync(page);await close(page);await openReviewDate(page);
+    await btn(page,"Записать итог активности").click();
+    const useContext=page.getByRole("checkbox",{name:/В тексте учтён уместный контекст веса и питания/});
+    await expect(useContext).not.toBeChecked();
+    await expect(activityRegion(page)).toContainText("Цель: 7000; достижение цели: 0 из 1 записанных дней");
+    await expect(activityRegion(page)).toContainText("Среднее по замерам: 0");
+    await page.getByLabel("Оценка активности",{exact:true}).fill("Подготовлено по фактическим записям.");
+    // Context is optional even when consented.
+    await expect(btn(page,"Сохранить итог активности")).toBeEnabled();
+    await useContext.check();await btn(page,"Сохранить итог активности").click();
+    const report=(await snapshot(page)).book.days[day].activitySummary;
+    expect(report.contextUsed).toBe(true);expect(report.contextSignature).toMatch(/^[a-f0-9]{16}$/);
+    expect((await snapshot(page)).book.activitySummarySettings).toEqual({enabled:true,includeContext:true});
+    await sync(page);await close(page);
+    await page.locator(".food-entry").filter({hasText:"Банан"}).click();
+    await page.getByLabel("Вес порции Банан").fill("150");await btn(page,"Сохранить изменения").click();
+    await expect(activityRegion(page)).toHaveAttribute("data-activity-summary-status","stale");
+    expect((await snapshot(page)).book.days[day].activitySummary).toEqual(report);
+    await sync(page);await close(page);
+    await btn(page,"Настройки").click();await consent.uncheck();await btn(page,"Сохранить").click();
+    await sync(page);await close(page);
+    await btn(page,"Обновить итог активности").click();
+    await expect(useContext).toHaveCount(0);
+    await page.getByLabel("Оценка активности",{exact:true}).fill("Новый итог только по активности.");
+    await btn(page,"Сохранить итог активности").click();
+    const j=await snapshot(page);expect(j.book.activitySummarySettings).toEqual({enabled:true});
+    expect(j.book.days[day].activitySummary.contextUsed).toBeUndefined();
+    expect(j.book.days[day].food[0].g).toBe(150);
+  }finally{await context.close()}
 });

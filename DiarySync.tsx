@@ -5,6 +5,7 @@ import driveConfig from "./drive-config.json";
 import { clientSetting, hosted, loadGoogle, sameAccount, startGoogle, validClient } from "./googleDrive";
 import { conflictTitle, type Op } from "./syncModel";
 import { isDailySummary, isSummarySettings, summaryTones } from "./summaryModel";
+import { isActivitySummary, isActivitySummarySettings } from "./activitySummaryModel";
 import type { Connection, DiarySync as Controller } from "./useDiarySync";
 
 function configured() {
@@ -190,6 +191,8 @@ function describe(o: Op) {
   const v=o.value;
   if (v===null) return "Удалить запись";
   if (isDailySummary(v)) return [v.status==="limited"?"Ограниченный итог":"Итог", new Date(v.generatedAt).toLocaleString("ru"), v.good, v.observations, v.advice].filter(Boolean).join(" · ");
+  if (isActivitySummary(v)) return [v.status==="limited"?"Ограниченный итог активности":"Итог активности", new Date(v.generatedAt).toLocaleString("ru"), v.assessment, v.trend, v.advice].filter(Boolean).join(" · ");
+  if (isActivitySummarySettings(v)) return (v.enabled?"Итоги активности включены":"Итоги активности отключены")+(v.includeContext?" · с контекстом веса и питания":" · без контекста веса и питания");
   if (isSummarySettings(v)) return (v.enabled?"Включены":"Отключены") + " · " + summaryTones.find(([tone])=>tone===v.tone)?.[1];
   if (typeof v==="string") return v || "Пусто";
   if (Array.isArray(v)) return v.join(", ");

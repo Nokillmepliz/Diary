@@ -2,8 +2,8 @@ import { readBackup, type Book, type Day } from "./backup";
 import type { Item } from "./food";
 import { cardId, type Product } from "./foodEditor";
 
-const settings = ["start", "initial", "target", "kcal", "goal", "names", "plannedReps", "summarySettings"] as const;
-const fields = ["note", "weight", "steps", "reps", "completed", "names", "dailySummary"] as const;
+const settings = ["start", "initial", "target", "kcal", "goal", "names", "plannedReps", "summarySettings", "activitySummarySettings"] as const;
+const fields = ["note", "weight", "steps", "reps", "completed", "names", "dailySummary", "activitySummary"] as const;
 type Path = ["s", typeof settings[number]] | ["p", string] |
   ["d", string, typeof fields[number]] | ["f", string, string] | ["o", string];
 export type Op = { id: string; key: string; parents: string[]; value: unknown; at: number; device: string };
@@ -209,9 +209,9 @@ export function receive(j: Journal, incoming: { id: string; batch: Batch }[]): J
 
 export function conflictTitle(key: string) {
   const p = parsePath(key);
-  if (p[0] === "s") return "Настройки: " + ({start:"начало",initial:"начальный вес",target:"цель веса",kcal:"калории",goal:"цель шагов",names:"упражнения",plannedReps:"план повторов",summarySettings:"итоги дня"}[p[1]]);
+  if (p[0] === "s") return "Настройки: " + ({start:"начало",initial:"начальный вес",target:"цель веса",kcal:"калории",goal:"цель шагов",names:"упражнения",plannedReps:"план повторов",summarySettings:"итоги дня",activitySummarySettings:"итоги активности"}[p[1]]);
   if (p[0] === "p") return "Карточка продукта";
   if (p[0] === "o") return p[1] + " · порядок еды";
   if (p[0] === "f") return p[1] + " · порция";
-  return p[1] + " · " + ({note:"заметка",weight:"вес",steps:"шаги",reps:"повторы",names:"упражнения",completed:"отметки",dailySummary:"итог дня"}[p[2]]);
+  return p[1] + " · " + ({note:"заметка",weight:"вес",steps:"шаги",reps:"повторы",names:"упражнения",completed:"отметки",dailySummary:"итог дня",activitySummary:"итог активности"}[p[2]]);
 }

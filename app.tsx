@@ -38,6 +38,8 @@ import { HiddenCards } from "./HiddenCards";
 import { DiaryBackup } from "./DiaryBackup";
 import { DiarySync } from "./DiarySync";
 import { DailySummary, SummaryPreferences } from "./DailySummary";
+import { ActivitySummary, ActivitySummaryPreferences } from "./ActivitySummary";
+import { defaultActivitySummarySettings, makeActivitySummary, sameActivitySource, activitySummaryInput, type ActivitySummary as ActivityReport, type ActivityDraft } from "./activitySummaryModel";
 import { defaultSummarySettings, isSummaryTone, makeDailySummary, summaryInput, type DailySummary as Report, type SummaryDraft } from "./summaryModel";
 import { same } from "./syncModel";
 import { hosted, journalKey, readActive } from "./googleDrive";
@@ -345,6 +347,27 @@ function App() {
       set(withLegacyPlan(updated));
       fail(false);
     } catch (e) { return e instanceof Error ? e.message : "Не удалось сохранить итог."; }
+  }
+  const activitySummarySettings=b.activitySummarySettings??defaultActivitySummarySettings;
+  const activitySource=activitySummaryInput(b,date);
+  const activityCanWrite=!!book&&!!sync.account&&sync.authorized&&sync.badge==="synced"&&
+    !sync.busy&&!sync.error&&!sync.conflicts.length&&!sync.pending&&
+    activitySummarySettings.enabled&&date<today()&&activitySource.count>0;
+  function saveActivitySummary(draft:ActivityDraft,expected:ActivityReport|undefined,snapshot:ReturnType<typeof activitySummaryInput>){
+    if(!activityCanWrite)return "Сначала подключите и синхронизируйте Google Диск.";
+    try{
+      const updated=sync.updateSyncedBook(latest=>{
+        if(!latest||!latest.activitySummarySettings?.enabled||date>=today()||!latest.days[date]||
+          !same(latest.days[date].activitySummary,expected))
+          throw new Error("Настройки или итог активности изменились. Откройте день заново.");
+        const input=activitySummaryInput(latest,date);
+        if(!sameActivitySource(snapshot,input,draft.windowDays,draft.contextUsed===true))
+          throw new Error("Записи активности изменились. Нужен новый разбор.");
+        const report=makeActivitySummary(draft,latest.activitySummarySettings,input);
+        return {...latest,days:{...latest.days,[date]:{...latest.days[date],activitySummary:report}}};
+      });
+      set(withLegacyPlan(updated));fail(false);
+    }catch(e){return e instanceof Error?e.message:"Не удалось сохранить итог активности."}
   }
   function update(p: Partial<Day>, names = b.names, products = b.products) {
     const day = { ...d, ...p };
@@ -736,6 +759,11 @@ function App() {
               update({ reps: { ...d.reps, [name]: value } })
             }
           />
+          <ActivitySummary key={undoScope+":"+date} date={date} past={date<today()}
+            settings={activitySummarySettings} report={d.activitySummary} input={activitySource}
+            canWrite={activityCanWrite} syncMessage={!sync.authorized?"Для записи итога активности подключите Google Диск.":
+              "Для записи итога активности завершите синхронизацию и разрешите конфликты."}
+            locallyPending={!!sync.account&&sync.pending>0} onSave={saveActivitySummary}/>
         </section>
         <section className="notes">
           <h2>
@@ -824,6 +852,23 @@ function App() {
                   return;
                 }
                 if (changedPreference && enabled && !initialEnabled && data.summaryDevicesUpdated!=="on") return;
+                const activityEnabled=data.activitySummaryEnabled==="on";
+                const initialActivityEnabled=data.activitySummaryInitialEnabled==="on";
+                const initialActivityContext=data.activitySummaryInitialContext==="on";
+                const activityContext=activityEnabled&&data.activitySummaryContext==="on";
+                const changedActivityPreference=!!book&&(activityEnabled!==initialActivityEnabled||activityContext!==initialActivityContext);
+                if(changedActivityPreference&&(activitySummarySettings.enabled!==initialActivityEnabled||
+                    !!activitySummarySettings.includeContext!==initialActivityContext)){
+                  const input=e.currentTarget.elements.namedItem("activitySummaryEnabled") as HTMLInputElement|null;
+                  if(input){input.setCustomValidity("Настройки итогов активности изменились на другом устройстве. Откройте настройки заново.");input.reportValidity()}
+                  return;
+                }
+                if(changedActivityPreference&&activityEnabled&&!initialActivityEnabled&&data.activitySummaryDevicesUpdated!=="on")return;
+                delete data.activitySummaryEnabled;
+                delete data.activitySummaryInitialEnabled;
+                delete data.activitySummaryInitialContext;
+                delete data.activitySummaryContext;
+                delete data.activitySummaryDevicesUpdated;
                 delete data.summaryEnabled;
                 delete data.summaryTone;
                 delete data.summaryDevicesUpdated;
@@ -833,6 +878,7 @@ function App() {
                 // settings save cannot revert a preference changed remotely.
                 const next={...b,...data,days};
                 if (changedPreference) next.summarySettings={enabled,tone};
+                if(changedActivityPreference)next.activitySummarySettings={enabled:activityEnabled,...(activityContext?{includeContext:true as const}:{})};
                 save(next);
                 // За пределами нового диапазона может оказаться только пустой день.
                 if (date < data.start && date < earliest) go(data.start);
@@ -902,6 +948,7 @@ function App() {
                   ),
                 )}
                 {book && <SummaryPreferences value={b.summarySettings} />}
+                {book && <ActivitySummaryPreferences value={b.activitySummarySettings} />}
                 <p>
                   Записи хранятся только в этом браузере. Цели можно изменить в
                   настройках.
