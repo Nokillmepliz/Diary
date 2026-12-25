@@ -1,4 +1,5 @@
 import type { Item } from "./food";
+import { isDailySummary, isSummarySettings, type DailySummary, type SummarySettings } from "./summaryModel";
 import { cardId, productKey, type Product } from "./foodEditor";
 
 export const diaryKey = "quiet-day-v1";
@@ -8,6 +9,7 @@ export const maxBackupBytes = 20 * 1024 * 1024;
 
 export type Day = {
   food: Item[];
+  dailySummary?: DailySummary;
   note: string;
   weight: string;
   steps: string;
@@ -18,6 +20,7 @@ export type Day = {
 
 export type Book = {
   products?: Product[];
+  summarySettings?: SummarySettings;
   start: string;
   initial: string;
   target: string;
@@ -70,13 +73,13 @@ function isPortion(v: unknown) {
 function isDay(v: unknown) {
   return isObject(v) && Array.isArray(v.food) && v.food.every(isPortion) &&
     isText(v.note) && isText(v.weight) && isText(v.steps) &&
-    isList(v.names) && isMap(v.reps) && optional(v.completed, isList);
+    isList(v.names) && isMap(v.reps) && optional(v.completed, isList) && optional(v.dailySummary, isDailySummary);
 }
 
 function isBook(v: unknown): v is Book {
   return isObject(v) && isDate(v.start) && isText(v.initial) && isText(v.target) &&
     isText(v.kcal) && isText(v.goal) && isList(v.names) && optional(v.plannedReps, isMap) &&
-    optional(v.products, (p) => Array.isArray(p) && p.every(isProduct)) &&
+    optional(v.products, (p) => Array.isArray(p) && p.every(isProduct)) && optional(v.summarySettings, isSummarySettings) &&
     isObject(v.days) && Object.entries(v.days).every(([day, value]) => isDate(day) && isDay(value));
 }
 

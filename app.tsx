@@ -37,6 +37,9 @@ import { ExerciseList } from "./ExerciseList";
 import { HiddenCards } from "./HiddenCards";
 import { DiaryBackup } from "./DiaryBackup";
 import { DiarySync } from "./DiarySync";
+import { DailySummary, SummaryPreferences } from "./DailySummary";
+import { defaultSummarySettings, isSummaryTone, makeDailySummary, summaryInput, type DailySummary as Report, type SummaryDraft } from "./summaryModel";
+import { same } from "./syncModel";
 import { hosted, journalKey, readActive } from "./googleDrive";
 import { loadJournal, useDiarySync } from "./useDiarySync";
 if (hosted && "serviceWorker" in navigator) {
@@ -320,6 +323,29 @@ function App() {
     names: [...b.names],
     reps: date === today() ? { ...b.plannedReps } : {},
   };
+  const summarySettings = b.summarySettings ?? defaultSummarySettings;
+  const summarySource = summaryInput(b,date);
+  const summaryCanWrite = !!book && !!sync.account && sync.authorized && sync.badge === "synced" &&
+    !sync.busy && !sync.error && !sync.conflicts.length && !sync.pending &&
+    summarySettings.enabled && date < today() && summarySource.count > 0;
+  function saveDailySummary(draft:SummaryDraft, expected:Report|undefined, snapshot:ReturnType<typeof summaryInput>) {
+    if (!summaryCanWrite) return "Сначала подключите и синхронизируйте Google Диск.";
+    try {
+      const updated=sync.updateSyncedBook(latest=>{
+        if (!latest || !latest.summarySettings?.enabled || date >= today() ||
+            latest.summarySettings.tone !== summarySettings.tone || !latest.days[date] ||
+            !same(latest.days[date].dailySummary,expected))
+          throw new Error("Настройки или итог изменились. Откройте день заново.");
+        const input=summaryInput(latest,date);
+        if (input.canonical!==snapshot.canonical)
+          throw new Error("Питание за эту дату изменилось. Нужен новый разбор.");
+        const report=makeDailySummary(draft, latest.summarySettings, input);
+        return {...latest, days:{...latest.days,[date]:{...latest.days[date],dailySummary:report}}};
+      });
+      set(withLegacyPlan(updated));
+      fail(false);
+    } catch (e) { return e instanceof Error ? e.message : "Не удалось сохранить итог."; }
+  }
   function update(p: Partial<Day>, names = b.names, products = b.products) {
     const day = { ...d, ...p };
     const next = { ...b, names, products, days: { ...b.days, [date]: day } };
@@ -672,6 +698,11 @@ function App() {
           {k > 400 && c * 4 > k * 0.65 && p * 4 < k * 0.12 && (
             <p>Хочется добавить белка? Можно взять творог или яйцо.</p>
           )}
+          <DailySummary key={undoScope+":"+date} date={date} past={date<today()}
+            settings={summarySettings} report={d.dailySummary} input={summarySource}
+            canWrite={summaryCanWrite} syncMessage={!sync.authorized ? "Для записи итога подключите Google Диск." :
+              "Для записи итога завершите синхронизацию и разрешите конфликты."}
+            locallyPending={!!sync.account && sync.pending>0} onSave={saveDailySummary} />
         </section>
         <section className="activity">
           <h2>
@@ -779,7 +810,30 @@ function App() {
                 for (const name of ["initial", "target"])
                   data[name] = normalizeWeight(data[name]);
                 const days = book ? b.days : { [data.start]: { ...d, weight: data.initial } };
-                save({ ...b, ...data, days });
+                const enabled=data.summaryEnabled==="on";
+                const initialEnabled=data.summaryInitialEnabled==="on";
+                const initialTone=isSummaryTone(data.summaryInitialTone)?data.summaryInitialTone:summarySettings.tone;
+                const tone=isSummaryTone(data.summaryTone)?data.summaryTone:initialTone;
+                const changedPreference=!!book && (enabled!==initialEnabled || tone!==initialTone);
+                if (changedPreference && (summarySettings.enabled!==initialEnabled || summarySettings.tone!==initialTone)) {
+                  const input=e.currentTarget.elements.namedItem("summaryEnabled") as HTMLInputElement|null;
+                  if(input) {
+                    input.setCustomValidity("Настройки итогов изменились на другом устройстве. Откройте настройки заново.");
+                    input.reportValidity();
+                  }
+                  return;
+                }
+                if (changedPreference && enabled && !initialEnabled && data.summaryDevicesUpdated!=="on") return;
+                delete data.summaryEnabled;
+                delete data.summaryTone;
+                delete data.summaryDevicesUpdated;
+                delete data.summaryInitialEnabled;
+                delete data.summaryInitialTone;
+                // No new keys until the person actually opts in; an unrelated
+                // settings save cannot revert a preference changed remotely.
+                const next={...b,...data,days};
+                if (changedPreference) next.summarySettings={enabled,tone};
+                save(next);
                 // За пределами нового диапазона может оказаться только пустой день.
                 if (date < data.start && date < earliest) go(data.start);
               } else if (modal === "food") {
@@ -847,6 +901,7 @@ function App() {
                     </label>
                   ),
                 )}
+                {book && <SummaryPreferences value={b.summarySettings} />}
                 <p>
                   Записи хранятся только в этом браузере. Цели можно изменить в
                   настройках.

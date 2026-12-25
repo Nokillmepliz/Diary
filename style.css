@@ -1537,3 +1537,20 @@ form h2 {
 .theme-options svg { width: 1.5rem; height: 1.5rem; }
 
 .suggestions-caption { margin: 0.35rem 0.65rem 0.2rem; color: var(--muted); font-size: 0.8rem; }
+
+/* Private dated summaries below nutrition. */
+.daily-summary { margin-top: 1.8rem; padding: 1.3rem; border: 1px solid var(--line); border-radius: 1.2rem; min-width: 0; overflow-wrap: anywhere; }
+.daily-summary h3 { margin: 0 0 .8rem; display:flex; align-items:center; gap:.6rem; }
+.daily-summary h3 svg { color:var(--accent-quiet); width:1.9rem; height:1.9rem; }
+.daily-summary h4 { margin:1.1rem 0 .25rem; }
+.daily-summary p { margin:.5rem 0 1rem; white-space:pre-wrap; }
+.daily-summary-meta { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem; }
+.daily-summary-meta b { color:var(--accent-quiet); }
+.daily-summary-preferences { border:1px solid var(--line); margin:1rem 0; padding:1rem; border-radius:.8rem; min-width:0; }
+.daily-summary-preferences legend { font-weight:600; }
+.summary-toggle { display:flex; align-items:center; gap:.7rem; }
+.daily-summary-preferences select { max-width:100%; }
+.summary-editor { display:grid; gap:.8rem; margin-top:.8rem; }
+.summary-editor label { display:grid; gap:.4rem; }
+.summary-editor textarea, .summary-editor select { width:100%; min-width:0; }
+.daily-summary .summary-basis { font-size:.9em; }

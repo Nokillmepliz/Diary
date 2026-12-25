@@ -16,8 +16,8 @@ test.beforeAll(async () => {
   server=http.createServer((req,res)=>{
     const file = new URL(req.url,"http://localhost").pathname.split("/").at(-1) || "Diary.html";
     if (shellUnreachable && file === "Diary.html") { res.destroy(); return; }
-    if (!["Diary.html","sw.js","index.html"].includes(file)) { res.writeHead(404).end(); return; }
-    const p=path.resolve(__dirname,"..",file);
+    if (!["Diary.html","sw.js","index.html",...(process.env.QUIETDAY_LEGACY_HTML?["legacy.html"]:[])].includes(file)) { res.writeHead(404).end(); return; }
+    const p=file==="legacy.html"?process.env.QUIETDAY_LEGACY_HTML:path.resolve(__dirname,"..",file);
     if (!fs.existsSync(p)) {res.writeHead(404).end();return;}
     res.setHeader("Content-Type",file.endsWith(".js")?"text/javascript":"text/html; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
@@ -625,5 +625,203 @@ test("восстановленный браузером текст не запи
     j=await snapshot(page);expect(j.book.days[date].note).toBe("");
     expect(j.book.days[day].note).toBe(oldNote);
     await connect(page,false);await expect(note).toHaveValue("");
+  }finally{await context.close();}
+});
+
+const reviewRegion=page=>page.locator(".daily-summary");
+async function openReviewDate(page, date=day) {
+  await page.clock.setFixedTime(new Date("2026-12-21T12:00:00+03:00"));
+  const dateField=page.locator(".hero-date input[type=date]");
+  await dateField.fill("2026-12-21");
+  await expect(dateField).toHaveValue("2026-12-21");
+  await dateField.fill(date);
+  // The fake OAuth token also expires when we jump a full day. Reconnect as
+  // a real user would before trying to write a private report.
+  if (await btn(page,"Статус синхронизации").getAttribute("title")==="Нужно снова войти в Google") {
+    await connect(page,false);
+    // Reconnect auto-closes asynchronously; wait for its settled state,
+    // instead of racing the close button in Firefox.
+    await expect(panel(page)).toHaveCount(0);
+  }
+}
+async function setReviewPreference(page, enabled, tone="soft") {
+  await btn(page,"Настройки").click();
+  const toggle=page.getByRole("checkbox",{name:"Разрешить ежедневный разбор питания"});
+  if (enabled) {
+    await toggle.check();
+    if(await page.getByRole("checkbox",{name:"Дневник обновлён на всех моих устройствах"}).count())
+      await page.getByRole("checkbox",{name:"Дневник обновлён на всех моих устройствах"}).check();
+    await page.getByLabel("Тон советов").selectOption(tone);
+  } else await toggle.uncheck();
+  await btn(page,"Сохранить").click();
+}
+async function enterReview(page,text,status="ready") {
+  await btn(page,"Записать итог").click();
+  const form=page.getByRole("form",{name:"Запись итога дня"});
+  await expect(form.getByLabel("Полнота данных")).toHaveValue("limited");
+  await form.getByLabel("Что хорошо",{exact:true}).fill(text);
+  await form.getByLabel("На что обратить внимание",{exact:true}).fill("Только по записанным порциям.");
+  await form.getByLabel("Один совет",{exact:true}).fill("В следующий раз запиши объём порции.");
+  if (await form.getByLabel("Полнота данных").isEnabled())
+    await form.getByLabel("Полнота данных").selectOption(status);
+  await btn(page,"Сохранить итог").click();
+}
+test("итоги дня: opt-in, отдельное хранение, предыдущая дата, синхронизация и смена профиля",async({browser})=>{
+  const drive=fake(), initial=book();initial.days[day].note="Настоящая заметка";initial.days[day].weight="129,5";
+  const pc=await setup(browser,drive,"review",initial), phone=await setup(browser,drive,"review",null,true);
+  try {
+    await expect(reviewRegion(pc.page)).toHaveCount(0);
+    await connect(pc.page,true,true);await sync(pc.page);await close(pc.page);
+    expect(drive.sent.flatMap(x=>x.batch.ops).some(o=>/dailySummary|summarySettings/.test(o.key))).toBe(false);
+    await setReviewPreference(pc.page,true,"direct");
+    await sync(pc.page);await close(pc.page);
+    await expect(reviewRegion(pc.page)).toContainText("Сегодня ещё не закончилось");
+    await expect(btn(pc.page,"Записать итог")).toHaveCount(0);
+    await openReviewDate(pc.page);
+    await expect(reviewRegion(pc.page)).toHaveAttribute("data-summary-status","pending");
+    await expect(btn(pc.page,"Записать итог")).toBeEnabled();
+    const before=(await snapshot(pc.page)).book.days[day];
+    await enterReview(pc.page,"Записана конкретная порция.");
+    await expect(reviewRegion(pc.page)).toHaveAttribute("data-summary-status","ready");
+    await expect(reviewRegion(pc.page)).toContainText("Изменения ещё не подтверждены на Диске");
+    const j=await snapshot(pc.page), report=j.book.days[day].dailySummary;
+    expect(report).toMatchObject({good:"Записана конкретная порция.",status:"ready",tone:"direct",generatedAt:"2026-12-21T09:00:00.000Z"});
+    expect(j.ops.filter(o=>j.pending.includes(o.id)).map(o=>JSON.parse(o.key))).toEqual([["d",day,"dailySummary"]]);
+    const {dailySummary,...remaining}=j.book.days[day];
+    expect(remaining).toEqual(before);
+    await sync(pc.page);await close(pc.page);
+    await connect(phone.page,true);await close(phone.page);await openReviewDate(phone.page);
+    await expect(reviewRegion(phone.page)).toContainText("Записана конкретная порция.");
+    expect((await snapshot(phone.page)).book.days[day].dailySummary).toEqual(report);
+    expect(await phone.page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+    await phone.page.reload();await openReviewDate(phone.page);
+    await expect(reviewRegion(phone.page)).toContainText("Записана конкретная порция.");
+    await expect(btn(phone.page,"Записать итог")).toHaveCount(0);
+    await setReviewPreference(pc.page,false);
+    await sync(pc.page);await close(pc.page);
+    await expect(reviewRegion(pc.page)).toContainText("Ежедневный разбор отключён");
+    expect((await snapshot(pc.page)).book.days[day].dailySummary).toEqual(report);
+    await pc.page.getByRole("button",{name:"Сегодня",exact:true}).click();
+    await expect(reviewRegion(pc.page)).toHaveCount(0);
+    await pc.page.evaluate(()=>window.testDriveIdentity="another-review-account");
+    await open(pc.page);await btn(pc.page,"Сменить аккаунт").click();await btn(pc.page,"Использовать этот аккаунт").click();
+    expect((await snapshot(pc.page)).book).toBeNull();
+    await expect(reviewRegion(pc.page)).toHaveCount(0);
+  } finally { await pc.context.close();await phone.context.close(); }
+});
+
+test("итоги дня: неполные данные дают ограниченный итог; без подключения и без записей нельзя создать итог",async({browser})=>{
+  const drive=fake(), initial=book(); initial.days[day].food.push({id:"unmeasured",name:"Без КБЖУ",g:100,v:[]});
+  initial.summarySettings={enabled:true,tone:"soft"};
+  const {context,page}=await setup(browser,drive,"review-limited",initial);
+  try {
+    await openReviewDate(page);
+    await expect(reviewRegion(page)).toContainText("ограниченный итог");
+    await expect(btn(page,"Записать итог")).toBeDisabled();
+    await connect(page,true,true);await sync(page);await close(page);
+    await btn(page,"Записать итог").click();
+    await expect(page.getByLabel("Полнота данных")).toBeDisabled();
+    await expect(page.getByLabel("Полнота данных")).toHaveValue("limited");
+    await page.getByLabel("Что хорошо",{exact:true}).fill("Часть еды записана.");
+    await page.getByLabel("Один совет",{exact:true}).fill("Проверь состав неизвестной порции.");
+    await btn(page,"Сохранить итог").click();
+    await expect(reviewRegion(page)).toHaveAttribute("data-summary-status","limited");
+    expect((await snapshot(page)).book.days[day].dailySummary.status).toBe("limited");
+    await page.getByRole("button",{name:"Сегодня",exact:true}).click();
+    await expect(reviewRegion(page)).toHaveAttribute("data-summary-status","empty");
+    await expect(btn(page,"Записать итог")).toHaveCount(0);
+  }finally{await context.close();}
+});
+
+test("итоги дня: конкурирующие итоги конфликтуют отдельно, независимая заметка и порции сохраняются",async({browser})=>{
+  const drive=fake(), initial=book();initial.summarySettings={enabled:true,tone:"plain"};
+  const pc=await setup(browser,drive,"review-conflict",initial),phone=await setup(browser,drive,"review-conflict",null,true);
+  try {
+    await connect(pc.page,true,true);await sync(pc.page);await close(pc.page);
+    await connect(phone.page,true);await close(phone.page);
+    await openReviewDate(pc.page);await openReviewDate(phone.page);
+    await enterReview(pc.page,"Первый вариант итога");
+    await enterReview(phone.page,"Второй вариант итога");
+    await phone.page.getByPlaceholder("Что запомнилось сегодня?").fill("Сохраняем отдельно");
+    await sync(pc.page);await sync(phone.page);await sync(pc.page);
+    const conflicts=pc.page.getByRole("region",{name:"Конфликты синхронизации"});
+    await expect(conflicts.locator("fieldset")).toHaveCount(1);
+    await expect(conflicts.locator("legend")).toHaveText(day+" · итог дня");
+    await expect(conflicts).toContainText("Первый вариант итога");
+    await expect(conflicts).toContainText("Второй вариант итога");
+    expect((await snapshot(pc.page)).book.days[day].note).toBe("Сохраняем отдельно");
+    expect((await snapshot(pc.page)).book.days[day].food).toEqual(initial.days[day].food);
+    await conflicts.locator(".sync-option").filter({hasText:"Первый вариант итога"}).getByRole("button").click();
+    await sync(pc.page);await sync(phone.page);await close(phone.page);
+    await expect(reviewRegion(phone.page)).toContainText("Первый вариант итога");
+    await expect(reviewRegion(phone.page)).not.toContainText("Второй вариант итога");
+    expect((await snapshot(phone.page)).book.days[day].note).toBe("Сохраняем отдельно");
+  }finally{await pc.context.close();await phone.context.close();}
+});
+
+test("итоги дня: изменение пищи во время ввода блокирует устаревший результат; сохранённое не затирается",async({browser})=>{
+  const drive=fake(), initial=book();initial.summarySettings={enabled:true,tone:"soft"};
+  const pc=await setup(browser,drive,"review-stale",initial),phone=await setup(browser,drive,"review-stale",null,true);
+  try {
+    await connect(pc.page,true,true);await sync(pc.page);await close(pc.page);
+    await connect(phone.page,true);await close(phone.page);
+    await openReviewDate(pc.page);await openReviewDate(phone.page);
+    await btn(pc.page,"Записать итог").click();
+    await pc.page.getByLabel("Что хорошо",{exact:true}).fill("Предварительный итог");
+    await pc.page.getByLabel("Один совет",{exact:true}).fill("Записывать порции");
+    await phone.page.locator(".food-entry").filter({hasText:"Банан"}).click();
+    await phone.page.getByLabel("Вес порции Банан").fill("150");
+    await btn(phone.page,"Сохранить изменения").click();
+    await sync(phone.page);await sync(pc.page);await close(pc.page);
+    await expect(btn(pc.page,"Сохранить итог")).toBeDisabled();
+    await expect(reviewRegion(pc.page)).toContainText("Записи изменились во время редактирования");
+    expect((await snapshot(pc.page)).book.days[day].dailySummary).toBeUndefined();
+    await reviewRegion(pc.page).getByRole("button",{name:"Отмена",exact:true}).click();
+    await enterReview(pc.page,"Подготовлено по новым данным");
+    await sync(pc.page);await close(pc.page);await sync(phone.page);await close(phone.page);
+    await phone.page.locator(".food-entry").filter({hasText:"Банан"}).click();
+    await phone.page.getByLabel("Вес порции Банан").fill("180");
+    await btn(phone.page,"Сохранить изменения").click();
+    await expect(reviewRegion(phone.page)).toHaveAttribute("data-summary-status","stale");
+    await expect(reviewRegion(phone.page)).toContainText("Подготовлено по новым данным");
+    // A changed source never overwrites the historical review automatically.
+    expect((await snapshot(phone.page)).book.days[day].dailySummary.good).toBe("Подготовлено по новым данным");
+  }finally{await pc.context.close();await phone.context.close();}
+});
+
+test("итоги дня: старая сборка отклоняет новые ключи до записи; понадобятся обновления всех устройств",async({browser})=>{
+  test.skip(!process.env.QUIETDAY_LEGACY_HTML,"Для проверки нужна исходная сборка до расширения схемы.");
+  const drive=fake(), initial=book();initial.days[day].note="Старая заметка сохранена";
+  const pc=await setup(browser,drive,"review-legacy",initial), old=await setup(browser,drive,"review-legacy",null,true);
+  try {
+    await connect(pc.page,true,true);await sync(pc.page);await close(pc.page);
+    await old.page.goto(url.replace("Diary.html","legacy.html"));
+    await connect(old.page,true);await close(old.page);
+    const before=(await snapshot(old.page)).book;
+    expect(before.days[day].note).toBe("Старая заметка сохранена");
+    await setReviewPreference(pc.page,true);
+    await sync(pc.page);await close(pc.page);
+    const sent=drive.sent.length;
+    await open(old.page);
+    await btn(old.page,"Синхронизировать сейчас").click();
+    await expect(panel(old.page).getByRole("alert")).toContainText("Неизвестный тип изменения");
+    expect((await snapshot(old.page)).book).toEqual(before);
+    expect(drive.sent).toHaveLength(sent);
+  }finally{await pc.context.close();await old.context.close();}
+});
+
+test("итоги дня: токен, истёкший между открытием формы и сохранением, блокирует запись",async({browser})=>{
+  const drive=fake(), initial=book();initial.summarySettings={enabled:true,tone:"soft"};
+  const {context,page}=await setup(browser,drive,"review-expired-token",initial);
+  try{
+    await connect(page,true,true);await sync(page);await close(page);await openReviewDate(page);
+    await btn(page,"Записать итог").click();
+    await page.getByLabel("Что хорошо",{exact:true}).fill("Подготовленный, но не сохранённый результат");
+    await page.getByLabel("Один совет",{exact:true}).fill("Записывать порции");
+    await page.clock.setFixedTime(new Date("2026-12-21T14:00:00+03:00"));
+    // The form still displays the earlier authorization state until the next render.
+    await btn(page,"Сохранить итог").click();
+    expect((await snapshot(page)).book.days[day].dailySummary).toBeUndefined();
+    await expect(reviewRegion(page)).toContainText(/подключите/i);
   }finally{await context.close();}
 });

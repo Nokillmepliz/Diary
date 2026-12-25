@@ -88,6 +88,21 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
 
   const save = (book: Book) => updateBook(() => book);
 
+  // Review generation/saving is intentionally stricter than normal offline
+  // diary editing. Recheck the live OAuth session and journal at commit time,
+  // even if the previous render showed a valid connection.
+  function updateSyncedBook(update: (current: Book | null) => Book) {
+    const who=a.current, drive=auth.current;
+    if (!who || !drive?.valid || !sameAccount(drive.account,who) || !navigator.onLine || run.current)
+      throw new Error("Сначала подключите и синхронизируйте Google Диск.");
+    return updateBook(current=>{
+      const journal=loadJournal(who);
+      if (!journal.syncedAt || journal.pending.length || materialize(journal.ops).conflicts.length)
+        throw new Error("Сначала завершите синхронизацию и разрешите конфликты.");
+      return update(current);
+    });
+  }
+
   async function prepare(drive: Drive): Promise<Connection> {
     const who = drive.account;
     const k = journalKey(who);
@@ -260,6 +275,6 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
   const badge = !account ? "local" : busy ? "busy" : conflicts.length || storageError || error || !authorized ? "notice" :
     !online || journal?.pending.length ? "waiting" : journal?.syncedAt ? "synced" : "waiting";
   return { account, authorized, busy, error:storageError || error, status, conflicts, badge,
-    syncedAt:journal?.syncedAt, pending:journal?.pending.length ?? 0, save, updateBook, sync, prepare, activate, resolve, detach };
+    syncedAt:journal?.syncedAt, pending:journal?.pending.length ?? 0, save, updateBook, updateSyncedBook, sync, prepare, activate, resolve, detach };
 }
 export type DiarySync = ReturnType<typeof useDiarySync>;

@@ -4,6 +4,7 @@ import type { Book } from "./backup";
 import driveConfig from "./drive-config.json";
 import { clientSetting, hosted, loadGoogle, sameAccount, startGoogle, validClient } from "./googleDrive";
 import { conflictTitle, type Op } from "./syncModel";
+import { isDailySummary, isSummarySettings, summaryTones } from "./summaryModel";
 import type { Connection, DiarySync as Controller } from "./useDiarySync";
 
 function configured() {
@@ -188,6 +189,8 @@ export function DiarySync({ sync, book, close, local, auto, setAuto }: Props) {
 function describe(o: Op) {
   const v=o.value;
   if (v===null) return "Удалить запись";
+  if (isDailySummary(v)) return [v.status==="limited"?"Ограниченный итог":"Итог", new Date(v.generatedAt).toLocaleString("ru"), v.good, v.observations, v.advice].filter(Boolean).join(" · ");
+  if (isSummarySettings(v)) return (v.enabled?"Включены":"Отключены") + " · " + summaryTones.find(([tone])=>tone===v.tone)?.[1];
   if (typeof v==="string") return v || "Пусто";
   if (Array.isArray(v)) return v.join(", ");
   if (v && typeof v==="object") {
