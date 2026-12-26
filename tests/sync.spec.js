@@ -30,18 +30,18 @@ test.afterAll(async()=>{ await new Promise(resolve=>{ server.close(resolve); ser
 
 function fake() {
   const buckets=new Map();
-  let n=0, drop=false, hide=0, expire=false, listGate;
+  let n=0, drop=false, hide=0, expire=false, denied=false, listGate;
   const sent=[];
   return {
     sent, pauseNextList() {
       let release, started;
       const wait=new Promise(resolve=>release=resolve), seen=new Promise(resolve=>started=resolve);
       listGate={wait,started};return {release,seen};
-    }, lostReply() { drop=true; }, hideNextList() { hide++; }, expire(){ expire=true; },
+    }, lostReply() { drop=true; }, hideNextList() { hide++; }, expire(){ expire=true; }, deny(){denied=true;},
     async route(context, identity) {
       await context.route("https://accounts.google.com/gsi/client",route=>route.fulfill({
         contentType:"application/javascript",body:`window.google={accounts:{oauth2:{initTokenClient(c){return {
-          requestAccessToken(){c.callback({access_token:window.testDriveIdentity,expires_in:3600,scope:c.scope})}
+          requestAccessToken(){sessionStorage.setItem("mock-google-popups",String(Number(sessionStorage.getItem("mock-google-popups")||0)+1));c.callback({access_token:"test-bearer-"+window.testDriveIdentity,expires_in:3600,scope:c.scope})}
         }}}}}`
       }));
       await context.addInitScript(identity=>{window.testDriveIdentity=identity;},identity);
@@ -51,8 +51,9 @@ function fake() {
           "access-control-allow-methods":"GET,POST,OPTIONS","content-type":"application/json"};
         const send=(status,body)=>route.fulfill({status,headers,body:JSON.stringify(body)});
         if(method==="OPTIONS")return route.fulfill({status:204,headers});
-        const who=req.headers().authorization?.replace("Bearer ","");
+        const who=req.headers().authorization?.replace("Bearer test-bearer-","");
         if(!who || expire) return send(401,{});
+        if(denied)return send(403,{});
         if(!buckets.has(who))buckets.set(who,new Map());
         const files=buckets.get(who);
         if(u.pathname.endsWith("/about"))return send(200,{user:{permissionId:who,emailAddress:who+"@example.invalid"}});
@@ -199,6 +200,7 @@ test("ответ потерян, после перезапуска отправ�
     const {upload,pending}=await snapshot(page);
     expect(upload.driveId).toBe(drive.sent[0].id);
     expect(pending.length).toBeGreaterThan(0);
+    await page.evaluate(()=>sessionStorage.removeItem("quiet-day-google-tab-v1"));
     await page.reload();
     drive.hideNextList();
     await connect(page,false);
@@ -230,6 +232,7 @@ test("удаление против правки даёт выбор и не м�
     await expect(conflicts.getByText(/Банан · 150 г/)).toBeVisible();
     expect((await snapshot(phone.page)).book.days[day].note).toBe(a.days[day].note);
     // Повторный вход при конфликте не должен скрывать диалог.
+    await pc.page.evaluate(()=>sessionStorage.removeItem("quiet-day-google-tab-v1"));
     await pc.page.reload(); await connect(pc.page,false);
     await expect(conflicts).toBeVisible();
     await conflicts.locator(".sync-option").filter({hasText:"Удалить запись"}).getByRole("button").click();
@@ -319,7 +322,7 @@ test("просроченный доступ не мешает локальной
   }finally{await context.close();}
 });
 
-test("после перезагрузки виден сохранённый аккаунт, повторный вход только скачивает новое",async({browser})=>{
+test("действующий вход переживает перезагрузку и только скачивает новое без OAuth окна",async({browser})=>{
   const drive=fake();
   const pc=await setup(browser,drive,"reopen",book());
   const phone=await setup(browser,drive,"reopen",null,true);
@@ -332,16 +335,14 @@ test("после перезагрузки виден сохранённый ак
     next.days[day].food.push(food("Тест с телефона",90,"phone-test"));
     await applyBook(phone.page,next);await sync(phone.page);
     const uploads=drive.sent.length;
+    const sessionBefore=await pc.page.evaluate(()=>({expiresAt:JSON.parse(sessionStorage.getItem("quiet-day-google-tab-v1")).expiresAt,popups:sessionStorage.getItem("mock-google-popups"),noLocalToken:!Object.values(localStorage).some(x=>x.includes("test-bearer-reopen"))}));
+    expect(sessionBefore).toMatchObject({popups:"1",noLocalToken:true});
     await pc.page.reload();
-    await expect(btn(pc.page,"Статус синхронизации")).toHaveAttribute("data-status","notice");
-    await expect(btn(pc.page,"Статус синхронизации")).toHaveAttribute("title","Нужно снова войти в Google");
+    await expect(btn(pc.page,"Статус синхронизации")).toHaveAttribute("data-status","synced");
+    expect(await pc.page.evaluate(()=>({expiresAt:JSON.parse(sessionStorage.getItem("quiet-day-google-tab-v1")).expiresAt,popups:sessionStorage.getItem("mock-google-popups"),noLocalToken:!Object.values(localStorage).some(x=>x.includes("test-bearer-reopen"))}))).toEqual(sessionBefore);
     await open(pc.page);
-    await expect(panel(pc.page).locator(".sync-summary")).toHaveText("Аккаунт Google сохранён");
-    await expect(panel(pc.page).getByRole("status")).toHaveText("Нужно снова войти в Google");
-    await expect(btn(pc.page,"Подключить Google снова")).toBeEnabled();
+    await expect(panel(pc.page).locator(".sync-summary")).toHaveText("Google Диск подключён");
     await close(pc.page);
-    await connect(pc.page,false);
-    await expect(panel(pc.page)).toHaveCount(0);
     await expect(pc.page.getByPlaceholder("Что запомнилось сегодня?")).toBeVisible();
     expect((await snapshot(pc.page)).book.days[day].food.map(x=>x.id)).toEqual(["banana","phone-test"]);
     expect(drive.sent).toHaveLength(uploads);
@@ -500,6 +501,7 @@ test("повторный вход на телефоне закрывает ок�
   const {context,page}=await setup(browser,drive,"reconnect-phone",book(),true);
   try{
     await connect(page,true,true);await sync(page);await close(page);
+    await page.evaluate(()=>sessionStorage.removeItem("quiet-day-google-tab-v1"));
     await page.reload();await open(page);
     await page.waitForFunction(()=>!!window.google?.accounts?.oauth2);
     // Нельзя закрывать окно при выбранном другом аккаунте.
@@ -583,6 +585,7 @@ test("запоздавшее событие старого поля не пер�
     });
     await expect(note).toHaveValue("");
     expect((await snapshot(page)).book.days["2026-12-21"]?.note??"").toBe("");
+    await page.evaluate(()=>sessionStorage.removeItem("quiet-day-google-tab-v1"));
     await page.reload();await connect(page,false);await expect(note).toHaveValue("");
     await expect(panel(page)).toHaveCount(0);
     await expect(note).toHaveAttribute("name","diary-note-2026-12-21");
@@ -1251,5 +1254,76 @@ test("итоги питания: в обычной карточке только
     await expect(region).not.toContainText(unwanted);
   await expect(region).toContainText(saved.advice);
   expect((await snapshot(page)).book.days[day].dailySummary).toEqual(saved);
+ }finally{await context.close()}
+});
+
+test("сессия вкладки: истечение, отказ, несовпадение аккаунта, scope и конфигурации не восстанавливают доступ",async({browser})=>{
+ const cases=["expired","revoked","denied","different-account","wrong-scope","wrong-client"];
+ for(const kind of cases){
+  const drive=fake(),{context,page}=await setup(browser,drive,"session-"+kind,book());
+  try{
+   await connect(page,true,true);await sync(page);await close(page);
+   const before=(await snapshot(page)).book, uploads=drive.sent.length;
+   if(kind==="revoked")drive.expire();
+   else if(kind==="denied")drive.deny();
+   else if(kind==="expired")await page.clock.setFixedTime(new Date(day+"T13:01:00+03:00"));
+   else await page.evaluate(kind=>{
+    const key="quiet-day-google-tab-v1",record=JSON.parse(sessionStorage.getItem(key));
+    if(kind==="different-account")record.token="test-bearer-another-person";
+    if(kind==="wrong-scope")record.scope="https://www.googleapis.com/auth/drive.readonly";
+    if(kind==="wrong-client")localStorage.setItem("quiet-day-drive-client","different-test-client.apps.googleusercontent.com");
+    sessionStorage.setItem(key,JSON.stringify(record));
+   },kind);
+   await page.reload();
+   await expect(btn(page,"Статус синхронизации")).toHaveAttribute("data-status","notice");
+   await expect.poll(()=>page.evaluate(()=>sessionStorage.getItem("quiet-day-google-tab-v1")===null)).toBe(true);
+   expect((await snapshot(page)).book).toEqual(before);
+   expect(drive.sent).toHaveLength(uploads);
+   await open(page);await expect(btn(page,"Подключить Google снова")).toBeEnabled();
+  }finally{await context.close()}
+ }
+});
+
+test("сессия вкладки: смена аккаунта, отключение и новая вкладка не переиспользуют старый доступ",async({browser})=>{
+ const drive=fake(),{context,page}=await setup(browser,drive,"session-first",book());
+ try{
+  await connect(page,true,true);await sync(page);await close(page);
+  const old=await context.newPage();await old.clock.setFixedTime(new Date(day+"T12:00:00+03:00"));await old.goto(url);
+  await expect(btn(old,"Статус синхронизации")).toHaveAttribute("data-status","notice");
+  expect(await old.evaluate(()=>sessionStorage.getItem("quiet-day-google-tab-v1")===null)).toBe(true);
+  await old.close();
+  await open(page);
+  await page.evaluate(()=>window.testDriveIdentity="session-second");
+  await btn(page,"Сменить аккаунт").click();await btn(page,"Использовать этот аккаунт").click();
+  expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem("quiet-day-google-tab-v1")).account)).toBe("session-second");
+  expect((await snapshot(page)).book).toBeNull();
+  await page.reload();await expect(btn(page,"Статус синхронизации")).toHaveAttribute("data-status","synced");
+  expect((await snapshot(page)).book).toBeNull();
+  await open(page);await btn(page,"Вернуться к локальному дневнику").click();
+  expect(await page.evaluate(()=>sessionStorage.getItem("quiet-day-google-tab-v1")===null)).toBe(true);
+  await page.reload();await expect(btn(page,"Статус синхронизации")).toHaveAttribute("data-status","local");
+  expect(drive.sent.every(entry=>entry.who==="session-first")).toBe(true);
+ }finally{await context.close()}
+});
+
+test("сессия вкладки: ручная очередь ждёт явной отправки после reload, истечение очищает доступ без reload",async({browser})=>{
+ const drive=fake(),{context,page}=await setup(browser,drive,"session-manual",book());
+ try{
+  await connect(page,true,true);await sync(page);await close(page);
+  await page.getByPlaceholder("Что запомнилось сегодня?").fill("Ожидает отправки");
+  const pending=(await snapshot(page)).pending,uploads=drive.sent.length;
+  expect(pending.length).toBeGreaterThan(0);
+  await page.reload();
+  await expect(btn(page,"Статус синхронизации")).toHaveAttribute("data-status","waiting");
+  expect((await snapshot(page)).pending).toEqual(pending);
+  expect(drive.sent).toHaveLength(uploads);
+  await open(page);await expect(panel(page).locator(".sync-summary")).toHaveText("Google Диск подключён");
+  await sync(page);await close(page);
+  expect((await snapshot(page)).pending).toEqual([]);
+  await page.clock.setFixedTime(new Date(day+"T13:01:00+03:00"));
+  await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  await expect(btn(page,"Статус синхронизации")).toHaveAttribute("data-status","notice");
+  expect(await page.evaluate(()=>sessionStorage.getItem("quiet-day-google-tab-v1")===null)).toBe(true);
+  expect((await snapshot(page)).book.days[day].note).toBe("Ожидает отправки");
  }finally{await context.close()}
 });

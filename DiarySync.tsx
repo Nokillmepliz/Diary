@@ -1,19 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Cloud, X } from "lucide-react";
 import type { Book } from "./backup";
-import driveConfig from "./drive-config.json";
-import { clientSetting, hosted, loadGoogle, sameAccount, startGoogle, validClient } from "./googleDrive";
+import { clientSetting, configuredClient, hosted, loadGoogle, sameAccount, startGoogle, validClient } from "./googleDrive";
 import { conflictTitle, type Op } from "./syncModel";
 import { isDailySummary, isSummarySettings, summaryTones } from "./summaryModel";
 import { isActivitySummary, isActivitySummarySettings } from "./activitySummaryModel";
 import type { Connection, DiarySync as Controller } from "./useDiarySync";
-
-function configured() {
-  try {
-    return localStorage.getItem(clientSetting) ||
-      driveConfig.clientId || "";
-  } catch { return ""; }
-}
 
 type Props = { sync: Controller; book: Book | null; close: (connected: boolean) => void; local: () => Book | null; auto: boolean; setAuto: (value: boolean) => void };
 const countDays = (b: Book | null) => b && Object.keys(b.days).length || 0;
@@ -23,7 +15,7 @@ export function DiarySync({ sync, book, close, local, auto, setAuto }: Props) {
   const mounted = useRef(false);
   const connectedHere = useRef(false);
   const closePanel = () => close(connectedHere.current);
-  const [client,setClient] = useState(()=>sync.account?.client || configured());
+  const [client,setClient] = useState(()=>sync.account?.client || configuredClient());
   const [ready,setReady] = useState(false);
   const [pending,setPending] = useState(false);
   const [closeAfterReconnect,setCloseAfterReconnect] = useState(false);
@@ -66,7 +58,7 @@ export function DiarySync({ sync, book, close, local, auto, setAuto }: Props) {
   function enable(includeLocal: boolean, connection = preview) {
     if (!connection) return;
     if (includeLocal && connection.knownHere) return;
-    // Публичный идентификатор клиента, не секрет. Токен живёт только в памяти.
+    // Публичный идентификатор клиента, не секрет. Токен не записывается в localStorage.
     localStorage.setItem(clientSetting,connection.drive.account.client);
     sync.activate(connection,includeLocal ? localCandidate : null);
     connectedHere.current=true;

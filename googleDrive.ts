@@ -1,10 +1,19 @@
 import { readBatch, same, type Batch } from "./syncModel";
+import driveConfig from "./drive-config.json";
 
 const scope = "https://www.googleapis.com/auth/drive.appdata";
 const base = "https://www.googleapis.com/drive/v3";
 const scriptURL = "https://accounts.google.com/gsi/client";
 const tag = "quiet-day-journal-v1";
 export const clientSetting = "quiet-day-drive-client";
+export const sessionKey = "quiet-day-google-tab-v1";
+const maxSessionMs=3600_000;
+export function configuredClient(){
+  try {return localStorage.getItem(clientSetting)||driveConfig.clientId||"";}catch{return "";}
+}
+const hasScope=(value:unknown):value is string=>typeof value==="string"&&value.split(/\s+/).includes(scope);
+const validToken=(value:unknown):value is string=>typeof value==="string"&&value.length>0&&value.length<=4096&&!/\s/.test(value);
+export function forgetDriveSession(){try{sessionStorage.removeItem(sessionKey)}catch{/* storage can be disabled */}}
 export const validClient = (s: string) => /^[\w-]{12,}\.apps\.googleusercontent\.com$/.test(s);
 export const hosted = location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1";
 type Token = { access_token?: string; expires_in?: string | number; scope?: string; error?: string };
@@ -51,12 +60,12 @@ export function startGoogle(client: string, hint?: string, pickAccount = true): 
       client_id: client, scope, include_granted_scopes: false,
       error_callback: () => fail(new Error("Окно Google закрыто или заблокировано браузером.")),
       callback: (token) => {
-        if (!token.access_token || !token.scope?.split(" ").includes(scope) || token.error) {
+        if (!validToken(token.access_token) || !hasScope(token.scope) || token.error) {
           fail(new Error("Доступ к служебной области Диска не выдан."));
           return;
         }
-        const expires = Math.max(0,Number(token.expires_in) || 0);
-        const drive = new Drive(token.access_token, Date.now() + expires * 1000, client);
+        const expires = Math.min(maxSessionMs,Math.max(0,Number(token.expires_in)||0)*1000);
+        const drive = new Drive(token.access_token, Date.now() + expires, client, token.scope);
         drive.identify().then(() => ok(drive),fail);
       },
     }).requestAccessToken({ prompt: pickAccount || !hint ? "select_account" : "", login_hint: hint });
@@ -65,16 +74,29 @@ export function startGoogle(client: string, hint?: string, pickAccount = true): 
 
 export class Drive {
   account!: Account;
-  constructor(private token: string, private expires: number, private client: string) {}
+  constructor(private token: string, private expires: number, private client: string,private grantedScope:string) {}
   get valid() { return Date.now() + 10_000 < this.expires; }
+  get expiresAt(){return this.expires}
+  rememberSession(){
+    if(!this.valid||!this.account||!hasScope(this.grantedScope)||this.client!==configuredClient())return;
+    try{sessionStorage.setItem(sessionKey,JSON.stringify({token:this.token,expiresAt:this.expires,client:this.client,account:this.account.id,scope:this.grantedScope}));}catch{/* memory-only fallback */}
+  }
+  invalidate(){
+    this.expires=0;
+    try{
+      const cached=JSON.parse(sessionStorage.getItem(sessionKey)||"null");
+      if(cached?.token===this.token)forgetDriveSession();
+    }catch{forgetDriveSession()}
+    this.token="";
+  }
 
   private async request<T>(url: string, init?: RequestInit): Promise<T> {
-    if (!this.valid) throw new DriveError(401);
+    if (!this.valid) {this.invalidate();throw new DriveError(401);}
     const response = await fetch(url, {
       ...init, cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(25_000),
       headers: { ...init?.headers, Authorization: "Bearer " + this.token },
     });
-    if (!response.ok) throw new DriveError(response.status);
+    if (!response.ok) {if(response.status===401||response.status===403)this.invalidate();throw new DriveError(response.status);}
     return response.json();
   }
 
@@ -132,6 +154,29 @@ export class Drive {
       if (!same(await this.read(id),batch)) throw new Error("Не удалось подтвердить содержимое файла на Диске.");
     }
   }
+}
+
+// Only previously activated sessions from this tab are candidates. A cached
+// bearer is not a login assertion: Drive must identify the same account again.
+export async function restoreDriveSession(expected:Account|null):Promise<Drive|null>{
+  let cached:Record<string,unknown>;
+  try{
+    const raw=sessionStorage.getItem(sessionKey);if(!raw)return null;
+    const value:unknown=JSON.parse(raw);
+    if(!value||typeof value!=="object"||Array.isArray(value)){forgetDriveSession();return null;}
+    cached=value as Record<string,unknown>;
+  }catch{forgetDriveSession();return null;}
+  if(!hosted||!expected||cached.client!==expected.client||cached.client!==configuredClient()||
+      cached.account!==expected.id||!validToken(cached.token)||!hasScope(cached.scope)||
+      typeof cached.expiresAt!=="number"||!Number.isFinite(cached.expiresAt)||cached.expiresAt<=Date.now()+10_000||cached.expiresAt>Date.now()+maxSessionMs){
+    forgetDriveSession();return null;
+  }
+  const drive=new Drive(cached.token,cached.expiresAt,cached.client,cached.scope);
+  try{
+    await drive.identify();
+    if(!sameAccount(drive.account,expected)||!drive.valid){drive.invalidate();return null;}
+    return drive;
+  }catch{drive.invalidate();return null;}
 }
 
 export const sameAccount = (a: Account | null, b: Account | null) =>

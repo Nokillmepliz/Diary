@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Book } from "./backup";
-import { activeAccountKey, Drive, DriveError, journalKey, readActive, sameAccount, type Account } from "./googleDrive";
+import { activeAccountKey, clientSetting, configuredClient, forgetDriveSession, restoreDriveSession, Drive, DriveError, journalKey, readActive, sameAccount, type Account } from "./googleDrive";
 import { change, emptyJournal, materialize, receive, resolveConflict, type Journal } from "./syncModel";
 
 export function loadJournal(account: Account): Journal {
@@ -93,7 +93,7 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
   // even if the previous render showed a valid connection.
   function updateSyncedBook(update: (current: Book | null) => Book) {
     const who=a.current, drive=auth.current;
-    if (!who || !drive?.valid || !sameAccount(drive.account,who) || !navigator.onLine || run.current)
+    if (!who || !drive?.valid || !sameAccount(drive.account,who) || configuredClient()!==who.client || !navigator.onLine || run.current)
       throw new Error("Сначала подключите и синхронизируйте Google Диск.");
     return updateBook(current=>{
       const journal=loadJournal(who);
@@ -130,6 +130,8 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
     observed.current = raw;
     a.current = who;
     auth.current = drive;
+    forgetDriveSession();
+    drive.rememberSession();
     setAccount(who);
     setError("");
     onBook(next.book);
@@ -142,7 +144,9 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
     localStorage.removeItem(activeAccountKey);
     observed.current = null;
     a.current = null;
+    auth.current?.invalidate();
     auth.current = undefined;
+    forgetDriveSession();
     setAccount(null);
     setError("");
     onBook(localBook);
@@ -159,7 +163,7 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
   async function sync() {
     const who = a.current, drive = auth.current;
     if (!who || !drive || !sameAccount(drive.account,who) || run.current) return;
-    if (!drive.valid) { setError("Подключить Google снова."); return; }
+    if (!drive.valid||configuredClient()!==who.client) { drive.invalidate();auth.current=undefined;setError("Подключить Google снова.");tick(v=>v+1);return; }
     if (!navigator.onLine) { setError("Нет сети. Изменения сохранены на устройстве."); return; }
     run.current = true;
     setBusy(true);
@@ -202,21 +206,44 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
       }
     } catch (e) {
       if (sameAccount(a.current,who)) {
-        if (e instanceof DriveError && e.status === 401) auth.current = undefined;
+        if (e instanceof DriveError && (e.status === 401||e.status===403)) {drive.invalidate();auth.current=undefined;}
         setError(e instanceof Error && !["TimeoutError","TypeError"].includes(e.name)
           ? e.message : "Нет связи с Диском. Записи остались на устройстве.");
       }
     } finally { run.current = false; setBusy(false); tick(v=>v+1); }
   }
 
+  // Same-tab reload only, and the same verified account/config; never import
+  // a local diary or silently choose a different account during restoration.
+  useEffect(()=>{
+    let cancelled=false;
+    const who=a.current;
+    if(!who){forgetDriveSession();return}
+    const runRestore=async()=>{
+      setBusy(true);
+      try{
+        const drive=await restoreDriveSession(who);
+        if(!drive)return;
+        if(cancelled||!sameAccount(active(),who)||!sameAccount(drive.account,who)||drive.account.client!==configuredClient()){drive.invalidate();return;}
+        const connection=await prepare(drive);
+        if(cancelled||!sameAccount(active(),who)||drive.account.client!==configuredClient()){drive.invalidate();return;}
+        activate(connection,null);
+      }catch{forgetDriveSession();}
+      finally{if(!cancelled){setBusy(false);tick(v=>v+1)}}
+    };
+    void runRestore();
+    return ()=>{cancelled=true};
+  },[]);
   useEffect(()=>{
     function storage(e: StorageEvent) {
       if (e.key === activeAccountKey && !sameAccount(active(),a.current)) {
         // Не показываем прежний аккаунт в зависшей вкладке после смены.
+        auth.current?.invalidate();forgetDriveSession();
         location.reload();
         return;
       }
       const who = a.current;
+      if(e.key===clientSetting&&who&&configuredClient()!==who.client){auth.current?.invalidate();auth.current=undefined;forgetDriveSession();tick(v=>v+1);}
       if (who && e.key === journalKey(who)) {
         try {
           const latest = loadJournal(who);
@@ -256,10 +283,16 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
     return ()=>clearTimeout(timer);
   },[auto,account,revision,online,busy,error]);
   useEffect(()=>{
-    if (!account || !auth.current?.valid) return;
-    const timer=window.setInterval(()=>{ if (!auth.current?.valid) tick(v=>v+1); },30_000);
-    return ()=>window.clearInterval(timer);
-  },[account]);
+    const drive=auth.current;
+    if(!account||!drive)return;
+    const expire=()=>{
+      if(auth.current===drive){drive.invalidate();auth.current=undefined;tick(v=>v+1);}
+    };
+    const timer=window.setTimeout(expire,Math.max(0,drive.expiresAt-Date.now()-10_000));
+    const check=()=>{if(!drive.valid)expire()};
+    window.addEventListener("focus",check);document.addEventListener("visibilitychange",check);
+    return ()=>{window.clearTimeout(timer);window.removeEventListener("focus",check);document.removeEventListener("visibilitychange",check)};
+  },[account,revision]);
 
   let conflicts: ReturnType<typeof materialize>["conflicts"] = [];
   try { if (journal) conflicts=materialize(journal.ops).conflicts; }
