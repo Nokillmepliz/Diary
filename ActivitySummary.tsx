@@ -30,10 +30,10 @@ export function ActivitySummaryPreferences({value}: {value?:ActivitySummarySetti
 }
 
 type Input=ReturnType<typeof activitySummaryInput>;
-type Props={date:string;past:boolean;settings:ActivitySummarySettings;report?:Report;input:Input;canWrite:boolean;
+type Props={date:string;past:boolean;settings:ActivitySummarySettings;report?:Report;input:Input;reviewMode:boolean;canWrite:boolean;
   syncMessage:string;locallyPending:boolean;onSave:(draft:ActivityDraft,expected:Report|undefined,snapshot:Input)=>string|undefined};
 const windowLabel=(w:Input["windows"][7])=>w.days+" дней: "+w.recordedDays+" дат с записями, "+w.stepDays+" с шагами, "+w.exerciseDays+" с отмеченными упражнениями";
-export function ActivitySummary({date,past,settings,report,input,canWrite,syncMessage,locallyPending,onSave}:Props){
+export function ActivitySummary({date,past,settings,report,input,reviewMode,canWrite,syncMessage,locallyPending,onSave}:Props){
   const [editor,setEditor]=useState<{snapshot:Input;expected?:Report;draft:ActivityDraft}|null>(null);
   const [error,setError]=useState("");
   if(!settings.enabled&&!report)return null;
@@ -73,10 +73,10 @@ export function ActivitySummary({date,past,settings,report,input,canWrite,syncMe
       <p className="summary-basis">Шаги: {input.steps===null?"нет записи":input.steps}; отмечено упражнений: {input.completed.length}.
         {input.goal!==null&&" Цель: "+input.goal+" шагов."}
         Неотмеченные упражнения не считаются пропущенными. {input.incomplete&&"Доступен только ограниченный итог по записанным данным."}</p>
-      {!canWrite&&<small>{syncMessage}</small>}
-      {!editor&&(!report||stale)&&<button type="button" disabled={!canWrite} onClick={openEditor}>
+      {reviewMode&&!canWrite&&<small>{syncMessage}</small>}
+      {reviewMode&&!editor&&(!report||stale)&&<button type="button" disabled={!canWrite} onClick={openEditor}>
         <Feather aria-hidden="true" /> {report?"Обновить итог активности":"Записать итог активности"}</button>}
-      {editor&&<form className="summary-editor" aria-label="Запись итога активности" onSubmit={e=>{
+      {reviewMode&&editor&&<form className="summary-editor" aria-label="Запись итога активности" onSubmit={e=>{
         e.preventDefault();
         if(!canWrite||editingStale){setError("Записи или подключение изменились. Откройте итог заново.");return}
         const message=onSave(editor.draft,editor.expected,editor.snapshot);

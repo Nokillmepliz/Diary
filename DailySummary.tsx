@@ -38,9 +38,9 @@ export function SummaryPreferences({ value }: { value?: SummarySettings }) {
 }
 
 type Input = ReturnType<typeof summaryInput>;
-type Props = { date:string; past:boolean; settings:SummarySettings; report?:Report; input:Input; canWrite:boolean;
+type Props = { date:string; past:boolean; settings:SummarySettings; report?:Report; input:Input; reviewMode:boolean;canWrite:boolean;
   syncMessage:string; locallyPending:boolean; onSave:(draft:SummaryDraft, expected:Report|undefined, snapshot:Input)=>string|undefined };
-export function DailySummary({ date,past,settings,report,input,canWrite,syncMessage,locallyPending,onSave }: Props) {
+export function DailySummary({ date,past,settings,report,input,reviewMode,canWrite,syncMessage,locallyPending,onSave }: Props) {
   const [editor,setEditor]=useState<{ snapshot:Input; expected?:Report; draft:SummaryDraft }|null>(null);
   const [error,setError]=useState("");
   if (!settings.enabled && !report) return null;
@@ -77,10 +77,10 @@ export function DailySummary({ date,past,settings,report,input,canWrite,syncMess
       <p className="summary-basis">Только по записанным порциям ({input.count}). Отсутствие записи не означает пропущенный приём пищи.
         {input.incomplete>0 && " У части порций нет полных данных КБЖУ; возможен только ограниченный итог."}
         {input.approximate>0 && " Есть приблизительные значения."}</p>
-      {!canWrite && <small>{syncMessage}</small>}
-      {!editor && (!report || stale) && <button type="button" disabled={!canWrite} onClick={openEditor}>
+      {reviewMode && !canWrite && <small>{syncMessage}</small>}
+      {reviewMode && !editor && (!report || stale) && <button type="button" disabled={!canWrite} onClick={openEditor}>
         <Feather aria-hidden="true" /> {report ? "Обновить итог" : "Записать итог"}</button>}
-      {editor && <form className="summary-editor" aria-label="Запись итога дня" onSubmit={e=> {
+      {reviewMode && editor && <form className="summary-editor" aria-label="Запись итога дня" onSubmit={e=> {
         e.preventDefault();
         if (!canWrite || editingStale) {setError("Записи или подключение изменились. Откройте итог заново.");return;}
         const message=onSave(editor.draft,editor.expected,editor.snapshot);

@@ -93,7 +93,7 @@ async function close(page) {
   const exit=page.locator(".shade form h2 button");
   if(await exit.count())await exit.click();
 }
-async function setup(browser, fake, account, initial, phone=false, auto=false) {
+async function setup(browser, fake, account, initial, phone=false, auto=false, review=false) {
   const context=await browser.newContext(phone?{viewport:{width:390,height:844},hasTouch:true}:{});
   await fake.route(context, account);
   await context.addInitScript(({id,initial,auto})=>{
@@ -105,7 +105,7 @@ async function setup(browser, fake, account, initial, phone=false, auto=false) {
   },{id,initial,auto});
   const page=await context.newPage();
   await page.clock.setFixedTime(new Date(day+"T12:00:00+03:00"));
-  await page.goto(url);
+  await page.goto(url+(review?"?review=1":""));
   return {context,page};
 }
 async function connect(page, first, upload=false) {
@@ -628,6 +628,7 @@ test("восстановленный браузером текст не запи
   }finally{await context.close();}
 });
 
+const setupReview=(browser,drive,account,initial,phone=false,auto=false)=>setup(browser,drive,account,initial,phone,auto,true);
 const reviewRegion=page=>page.locator(".daily-summary");
 async function openReviewDate(page, date=day) {
   await page.clock.setFixedTime(new Date("2026-12-21T12:00:00+03:00"));
@@ -668,7 +669,7 @@ async function enterReview(page,text,status="ready") {
 }
 test("итоги дня: opt-in, отдельное хранение, предыдущая дата, синхронизация и смена профиля",async({browser})=>{
   const drive=fake(), initial=book();initial.days[day].note="Настоящая заметка";initial.days[day].weight="129,5";
-  const pc=await setup(browser,drive,"review",initial), phone=await setup(browser,drive,"review",null,true);
+  const pc=await setupReview(browser,drive,"review",initial), phone=await setupReview(browser,drive,"review",null,true);
   try {
     await expect(reviewRegion(pc.page)).toHaveCount(0);
     await connect(pc.page,true,true);await sync(pc.page);await close(pc.page);
@@ -713,7 +714,7 @@ test("итоги дня: opt-in, отдельное хранение, преды
 test("итоги дня: неполные данные дают ограниченный итог; без подключения и без записей нельзя создать итог",async({browser})=>{
   const drive=fake(), initial=book(); initial.days[day].food.push({id:"unmeasured",name:"Без КБЖУ",g:100,v:[]});
   initial.summarySettings={enabled:true,tone:"soft"};
-  const {context,page}=await setup(browser,drive,"review-limited",initial);
+  const {context,page}=await setupReview(browser,drive,"review-limited",initial);
   try {
     await openReviewDate(page);
     await expect(reviewRegion(page)).toContainText("ограниченный итог");
@@ -735,7 +736,7 @@ test("итоги дня: неполные данные дают ограниче
 
 test("итоги дня: конкурирующие итоги конфликтуют отдельно, независимая заметка и порции сохраняются",async({browser})=>{
   const drive=fake(), initial=book();initial.summarySettings={enabled:true,tone:"plain"};
-  const pc=await setup(browser,drive,"review-conflict",initial),phone=await setup(browser,drive,"review-conflict",null,true);
+  const pc=await setupReview(browser,drive,"review-conflict",initial),phone=await setupReview(browser,drive,"review-conflict",null,true);
   try {
     await connect(pc.page,true,true);await sync(pc.page);await close(pc.page);
     await connect(phone.page,true);await close(phone.page);
@@ -761,7 +762,7 @@ test("итоги дня: конкурирующие итоги конфликт�
 
 test("итоги дня: изменение пищи во время ввода блокирует устаревший результат; сохранённое не затирается",async({browser})=>{
   const drive=fake(), initial=book();initial.summarySettings={enabled:true,tone:"soft"};
-  const pc=await setup(browser,drive,"review-stale",initial),phone=await setup(browser,drive,"review-stale",null,true);
+  const pc=await setupReview(browser,drive,"review-stale",initial),phone=await setupReview(browser,drive,"review-stale",null,true);
   try {
     await connect(pc.page,true,true);await sync(pc.page);await close(pc.page);
     await connect(phone.page,true);await close(phone.page);
@@ -792,7 +793,7 @@ test("итоги дня: изменение пищи во время ввода 
 test("итоги дня: старая сборка отклоняет новые ключи до записи; понадобятся обновления всех устройств",async({browser})=>{
   test.skip(!process.env.QUIETDAY_LEGACY_HTML,"Для проверки нужна исходная сборка до расширения схемы.");
   const drive=fake(), initial=book();initial.days[day].note="Старая заметка сохранена";
-  const pc=await setup(browser,drive,"review-legacy",initial), old=await setup(browser,drive,"review-legacy",null,true);
+  const pc=await setupReview(browser,drive,"review-legacy",initial), old=await setupReview(browser,drive,"review-legacy",null,true);
   try {
     await connect(pc.page,true,true);await sync(pc.page);await close(pc.page);
     await old.page.goto(url.replace("Diary.html","legacy.html"));
@@ -812,7 +813,7 @@ test("итоги дня: старая сборка отклоняет новые
 
 test("итоги дня: токен, истёкший между открытием формы и сохранением, блокирует запись",async({browser})=>{
   const drive=fake(), initial=book();initial.summarySettings={enabled:true,tone:"soft"};
-  const {context,page}=await setup(browser,drive,"review-expired-token",initial);
+  const {context,page}=await setupReview(browser,drive,"review-expired-token",initial);
   try{
     await connect(page,true,true);await sync(page);await close(page);await openReviewDate(page);
     await btn(page,"Записать итог").click();
@@ -853,7 +854,7 @@ async function enterActivity(page,assessment,windowDays=0){
 
 test("итоги активности: отдельный opt-in, явный ноль шагов, отмеченные упражнения, синхронизация и смена профиля",async({browser})=>{
   const drive=fake(),initial=activityBook();
-  const pc=await setup(browser,drive,"activity-review",initial),phone=await setup(browser,drive,"activity-review",null,true);
+  const pc=await setupReview(browser,drive,"activity-review",initial),phone=await setupReview(browser,drive,"activity-review",null,true);
   try{
     await expect(activityRegion(pc.page)).toHaveCount(0);
     await connect(pc.page,true,true);await sync(pc.page);await close(pc.page);
@@ -909,7 +910,7 @@ test("итоги активности: отдельный opt-in, явный н�
 
 test("итоги активности: незаполненная активность не является пропуском, шаги без отметок дают ограниченный итог",async({browser})=>{
   const drive=fake(),initial=activityBook();initial.activitySummarySettings={enabled:true};initial.days[day].steps="";initial.days[day].completed=[];
-  const {context,page}=await setup(browser,drive,"activity-limited",initial);
+  const {context,page}=await setupReview(browser,drive,"activity-limited",initial);
   try{
     await openReviewDate(page);await expect(activityRegion(page)).toHaveAttribute("data-activity-summary-status","empty");
     await expect(activityRegion(page)).toContainText("Это не означает, что упражнений или движения не было");
@@ -933,7 +934,7 @@ test("итоги активности: незаполненная активно
 test("итоги активности: тренд за 7 дней сохраняется текстом, изменение истории и упражнения помечает его устаревшим",async({browser})=>{
   const drive=fake(),initial=activityBook();initial.activitySummarySettings={enabled:true};initial.start="2026-12-14";
   for(let n=14;n<20;n++)initial.days["2026-12-"+n]={...structuredClone(initial.days[day]),food:[],note:"",steps:"3000"};
-  const pc=await setup(browser,drive,"activity-trend",initial),phone=await setup(browser,drive,"activity-trend",null,true);
+  const pc=await setupReview(browser,drive,"activity-trend",initial),phone=await setupReview(browser,drive,"activity-trend",null,true);
   try{
     await connect(pc.page,true,true);await sync(pc.page);await close(pc.page);
     await connect(phone.page,true);await close(phone.page);
@@ -962,7 +963,7 @@ test("итоги активности: тренд за 7 дней сохраня
 
 test("итоги активности: конкурентные оценки конфликтуют отдельно, заметка и записи питания не стираются",async({browser})=>{
   const drive=fake(),initial=activityBook();initial.activitySummarySettings={enabled:true};
-  const pc=await setup(browser,drive,"activity-conflict",initial),phone=await setup(browser,drive,"activity-conflict",null,true);
+  const pc=await setupReview(browser,drive,"activity-conflict",initial),phone=await setupReview(browser,drive,"activity-conflict",null,true);
   try{
     await connect(pc.page,true,true);await sync(pc.page);await close(pc.page);await connect(phone.page,true);await close(phone.page);
     await openReviewDate(pc.page);await openReviewDate(phone.page);
@@ -984,7 +985,7 @@ test("итоги активности: конкурентные оценки к�
 
 test("итоги активности: истёкший токен блокирует запись, предыдущая сборка прекращает синхронизацию без потери данных",async({browser})=>{
   test.skip(!process.env.QUIETDAY_ACTIVITY_LEGACY_HTML,"Нужна предыдущая сборка до итогов активности.");
-  const drive=fake(),initial=activityBook();const pc=await setup(browser,drive,"activity-legacy",initial),old=await setup(browser,drive,"activity-legacy",null,true);
+  const drive=fake(),initial=activityBook();const pc=await setupReview(browser,drive,"activity-legacy",initial),old=await setupReview(browser,drive,"activity-legacy",null,true);
   try{
     await connect(pc.page,true,true);await sync(pc.page);await close(pc.page);
     await old.page.goto(url.replace("Diary.html","activity-legacy.html"));await connect(old.page,true);await close(old.page);
@@ -1003,7 +1004,7 @@ test("итоги активности: истёкший токен блокир�
 });
 
 test("итоги активности: необязательный контекст питания и веса отделён от ежедневной оценки",async({browser})=>{
-  const drive=fake(),initial=activityBook();const {context,page}=await setup(browser,drive,"activity-context",initial);
+  const drive=fake(),initial=activityBook();const {context,page}=await setupReview(browser,drive,"activity-context",initial);
   try{
     await connect(page,true,true);await sync(page);await close(page);
     await btn(page,"Настройки").click();
@@ -1044,7 +1045,7 @@ test("итоги активности: необязательный контек
 
 test("карточки упражнений: отдельное согласие, синхронизация, видео только после клика",async({browser})=>{
  const drive=fake(),initial=activityBook();initial.activitySummarySettings={enabled:true};
- const pc=await setup(browser,drive,"activity-coach",initial),phone=await setup(browser,drive,"activity-coach",null,true);
+ const pc=await setupReview(browser,drive,"activity-coach",initial),phone=await setupReview(browser,drive,"activity-coach",null,true);
  try{
   await connect(pc.page,true,true);await sync(pc.page);await close(pc.page);
   await btn(pc.page,"Настройки").click();
@@ -1093,7 +1094,7 @@ test("карточки упражнений: отдельное согласие
 test("карточки упражнений: версия без поддержки карточек не затирает журнал после нового opt-in",async({browser})=>{
  test.skip(!process.env.QUIETDAY_COACH_LEGACY_HTML,"Нужна предыдущая сборка до карточек.");
  const drive=fake(),initial=activityBook();initial.activitySummarySettings={enabled:true};
- const pc=await setup(browser,drive,"coach-legacy",initial),old=await setup(browser,drive,"coach-legacy",null,true);
+ const pc=await setupReview(browser,drive,"coach-legacy",initial),old=await setupReview(browser,drive,"coach-legacy",null,true);
  try{
   await connect(pc.page,true,true);await sync(pc.page);await close(pc.page);
   await old.page.goto(url.replace("Diary.html","coach-legacy.html"));await connect(old.page,true);await close(old.page);
@@ -1106,4 +1107,43 @@ test("карточки упражнений: версия без поддерж�
   await expect(panel(old.page).getByRole("alert")).toBeVisible();
   expect((await snapshot(old.page)).book).toEqual(before);expect(drive.sent).toHaveLength(sent);
  }finally{await pc.context.close();await old.context.close()}
+});
+
+test("итоги: обычный дневник без кнопок записи и обновления, служебная вкладка не отменяет разрешения и синхронизацию",async({browser})=>{
+ const drive=fake(),initial=activityBook();
+ initial.summarySettings={enabled:true,tone:"soft"};
+ initial.activitySummarySettings={enabled:true};
+ const {context,page}=await setup(browser,drive,"normal-summary-view",initial);
+ try{
+  await connect(page,true,true);await sync(page);await close(page);await openReviewDate(page);
+  await expect(reviewRegion(page)).toHaveAttribute("data-summary-status","pending");
+  await expect(activityRegion(page)).toHaveAttribute("data-activity-summary-status","pending");
+  for(const name of ["Записать итог","Записать итог активности","Обновить итог","Обновить итог активности"])
+    await expect(btn(page,name)).toHaveCount(0);
+  await page.goto(url+"?review=1");
+  await openReviewDate(page);
+  // A reload may require reauthorization; service mode does not bypass it.
+  if(!(await btn(page,"Записать итог").isEnabled())){
+    await connect(page,false);await expect(panel(page)).toHaveCount(0);
+  }
+  await expect(btn(page,"Записать итог")).toBeEnabled();
+  await expect(btn(page,"Записать итог активности")).toBeEnabled();
+  await enterReview(page,"Сохранённый итог питания");await sync(page);await close(page);
+  await enterActivity(page,"Сохранённый итог активности");await sync(page);await close(page);
+  // Change records through ordinary controls so both saved reports are stale.
+  await page.locator(".food-entry").filter({hasText:"Банан"}).click();
+  await page.getByLabel("Вес порции Банан").fill("150");await btn(page,"Сохранить изменения").click();
+  await page.getByRole("spinbutton",{name:/Шаги/}).fill("1000");
+  await sync(page);await close(page);
+  await expect(btn(page,"Обновить итог")).toBeEnabled();
+  await expect(btn(page,"Обновить итог активности")).toBeEnabled();
+  await page.goto(url);await openReviewDate(page);
+  await expect(reviewRegion(page)).toHaveAttribute("data-summary-status","stale");
+  await expect(activityRegion(page)).toHaveAttribute("data-activity-summary-status","stale");
+  await expect(reviewRegion(page)).toContainText("Сохранённый итог питания");
+  await expect(activityRegion(page)).toContainText("Сохранённый итог активности");
+  for(const name of ["Записать итог","Записать итог активности","Обновить итог","Обновить итог активности"])
+    await expect(btn(page,name)).toHaveCount(0);
+  expect(await page.evaluate(()=>location.search)).toBe("");
+ }finally{await context.close()}
 });

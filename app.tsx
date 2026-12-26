@@ -194,6 +194,8 @@ const addFoodMeals = [
 ] as const satisfies readonly (readonly [NonNullable<Item["meal"]>, string])[];
 
 function App() {
+  // A tab-local UI preference, not authentication or a capability token.
+  const reviewMode = new URLSearchParams(location.search).get("review") === "1";
   const [theme, setTheme] = state<Theme>(() => document.documentElement.dataset.theme === "dark" ? "dark" : "light");
   function chooseTheme(next: Theme) {
     document.documentElement.dataset.theme = next;
@@ -327,7 +329,7 @@ function App() {
   };
   const summarySettings = b.summarySettings ?? defaultSummarySettings;
   const summarySource = summaryInput(b,date);
-  const summaryCanWrite = !!book && !!sync.account && sync.authorized && sync.badge === "synced" &&
+  const summaryCanWrite = reviewMode && !!book && !!sync.account && sync.authorized && sync.badge === "synced" &&
     !sync.busy && !sync.error && !sync.conflicts.length && !sync.pending &&
     summarySettings.enabled && date < today() && summarySource.count > 0;
   function saveDailySummary(draft:SummaryDraft, expected:Report|undefined, snapshot:ReturnType<typeof summaryInput>) {
@@ -350,7 +352,7 @@ function App() {
   }
   const activitySummarySettings=b.activitySummarySettings??defaultActivitySummarySettings;
   const activitySource=activitySummaryInput(b,date);
-  const activityCanWrite=!!book&&!!sync.account&&sync.authorized&&sync.badge==="synced"&&
+  const activityCanWrite=reviewMode&&!!book&&!!sync.account&&sync.authorized&&sync.badge==="synced"&&
     !sync.busy&&!sync.error&&!sync.conflicts.length&&!sync.pending&&
     activitySummarySettings.enabled&&date<today()&&activitySource.count>0;
   function saveActivitySummary(draft:ActivityDraft,expected:ActivityReport|undefined,snapshot:ReturnType<typeof activitySummaryInput>){
@@ -723,7 +725,7 @@ function App() {
           )}
           <DailySummary key={undoScope+":"+date} date={date} past={date<today()}
             settings={summarySettings} report={d.dailySummary} input={summarySource}
-            canWrite={summaryCanWrite} syncMessage={!sync.authorized ? "Для записи итога подключите Google Диск." :
+            reviewMode={reviewMode} canWrite={summaryCanWrite} syncMessage={!sync.authorized ? "Для записи итога подключите Google Диск." :
               "Для записи итога завершите синхронизацию и разрешите конфликты."}
             locallyPending={!!sync.account && sync.pending>0} onSave={saveDailySummary} />
         </section>
@@ -761,7 +763,7 @@ function App() {
           />
           <ActivitySummary key={undoScope+":"+date} date={date} past={date<today()}
             settings={activitySummarySettings} report={d.activitySummary} input={activitySource}
-            canWrite={activityCanWrite} syncMessage={!sync.authorized?"Для записи итога активности подключите Google Диск.":
+            reviewMode={reviewMode} canWrite={activityCanWrite} syncMessage={!sync.authorized?"Для записи итога активности подключите Google Диск.":
               "Для записи итога активности завершите синхронизацию и разрешите конфликты."}
             locallyPending={!!sync.account&&sync.pending>0} onSave={saveActivitySummary}/>
         </section>
