@@ -41,6 +41,9 @@ export function ActivitySummary({date,past,settings,report,input,reviewMode,canW
   const status=report?stale?"stale":report.status:!input.count?"empty":"pending";
   const label=report?stale?"Записи изменились":report.status==="limited"?"Ограниченный итог":"Готово":
     !past?"Сегодня ещё не закончилось":!input.count?"Нет записанной активности":"Итог пока не готов";
+  const hasContent=!!report&&(!!report.advice.trim()||!!report.trend.trim()||!!report.exerciseSuggestions?.length);
+  // Empty ready reports are retained for service mode, without an empty card in the ordinary diary.
+  if(!reviewMode&&report&&!stale&&report.status==="ready"&&!hasContent)return null;
   const editingStale=!!editor&&(!sameActivitySource(editor.snapshot,input,editor.draft.windowDays,editor.draft.contextUsed===true)||JSON.stringify(editor.expected)!==JSON.stringify(report));
   function openEditor(){
     setError("");setEditor({snapshot:input,expected:report,draft:{assessment:"",advice:"",trend:"",windowDays:0,status:"limited"}});
@@ -54,22 +57,23 @@ export function ActivitySummary({date,past,settings,report,input,reviewMode,canW
   const metricsWindow=trendWindow??input.windows[7];
   return <section className="activity-summary" aria-labelledby={"activity-summary-title-"+date} data-activity-summary-status={status}>
     <h3 id={"activity-summary-title-"+date}><Activity aria-hidden="true" /> Итоги активности</h3>
-    <div className="daily-summary-meta"><b>{label}</b><small>Спокойный тон</small></div>
-    {!settings.enabled&&<p>Ежедневный разбор отключён. Сохранённый итог остаётся доступен.</p>}
+    {reviewMode&&<div className="daily-summary-meta"><b>{label}</b><small>Спокойный тон</small></div>}
+    {reviewMode&&!settings.enabled&&<p>Ежедневный разбор отключён. Сохранённый итог остаётся доступен.</p>}
     {report?<>
-      <small>Сохранён {new Date(report.generatedAt).toLocaleString("ru")}</small>
-      {locallyPending&&<p role="status">Изменения ещё не подтверждены на Диске.</p>}
+      {reviewMode&&<small>Сохранён {new Date(report.generatedAt).toLocaleString("ru")}</small>}
+      {reviewMode&&locallyPending&&<p role="status">Изменения ещё не подтверждены на Диске.</p>}
       {stale&&<p role="status">Шаги, упражнения или записи периода изменились. Старый итог сохранён, его нужно проверить заново.</p>}
-      <div><h4>Оценка активности</h4><p>{report.assessment}</p></div>
+      {reviewMode&&<div><h4>Оценка активности</h4><p>{report.assessment}</p></div>}
       {report.windowDays>0&&<div><h4>Наблюдения за {report.windowDays} дней</h4><p>{report.trend}</p></div>}
-      {report.contextUsed&&<small>Учтён уместный контекст из записей веса и питания.</small>}
+      {reviewMode&&report.contextUsed&&<small>Учтён уместный контекст из записей веса и питания.</small>}
       {report.advice&&<div><h4>Посильный совет</h4><p>{report.advice}</p></div>}
       {!!report.exerciseSuggestions?.length&&<ExerciseCoach ids={report.exerciseSuggestions}/>}
-      {report.status==="limited"&&<small>Данных недостаточно для полноценного вывода обо всей активности дня.</small>}
+      {reviewMode&&report.status==="limited"&&<small>Данных недостаточно для полноценного вывода обо всей активности дня.</small>}
+      {!reviewMode&&report.status==="limited"&&!hasContent&&!stale&&<p>Пока недостаточно записей для совета.</p>}
     </>:<p>{!past?"Итог появится не раньше следующего календарного дня.":
       !input.count?"Нет записанных шагов и отметок выполнения. Это не означает, что упражнений или движения не было.":
-      "Пока нет сохранённого разбора. Он не создаётся автоматически в браузере."}</p>}
-    {settings.enabled&&past&&input.count>0&&<>
+      reviewMode?"Пока нет сохранённого разбора. Он не создаётся автоматически в браузере.":"Итог активности пока не готов."}</p>}
+    {reviewMode&&settings.enabled&&past&&input.count>0&&<>
       <p className="summary-basis">Шаги: {input.steps===null?"нет записи":input.steps}; отмечено упражнений: {input.completed.length}.
         {input.goal!==null&&" Цель: "+input.goal+" шагов."}
         Неотмеченные упражнения не считаются пропущенными. {input.incomplete&&"Доступен только ограниченный итог по записанным данным."}</p>

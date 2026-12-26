@@ -30,10 +30,14 @@ test.afterAll(async()=>{ await new Promise(resolve=>{ server.close(resolve); ser
 
 function fake() {
   const buckets=new Map();
-  let n=0, drop=false, hide=0, expire=false;
+  let n=0, drop=false, hide=0, expire=false, listGate;
   const sent=[];
   return {
-    sent, lostReply() { drop=true; }, hideNextList() { hide++; }, expire(){ expire=true; },
+    sent, pauseNextList() {
+      let release, started;
+      const wait=new Promise(resolve=>release=resolve), seen=new Promise(resolve=>started=resolve);
+      listGate={wait,started};return {release,seen};
+    }, lostReply() { drop=true; }, hideNextList() { hide++; }, expire(){ expire=true; },
     async route(context, identity) {
       await context.route("https://accounts.google.com/gsi/client",route=>route.fulfill({
         contentType:"application/javascript",body:`window.google={accounts:{oauth2:{initTokenClient(c){return {
@@ -63,6 +67,7 @@ function fake() {
           return send(200,{id:meta.id});
         }
         if(u.pathname.endsWith("/files")){
+          if(listGate){const gate=listGate;listGate=undefined;gate.started();await gate.wait;}
           const items=hide?[]:[...files.keys()];if(hide)hide--;
           return send(200,{files:items.map(id=>({id}))});
         }
@@ -1141,9 +1146,110 @@ test("итоги: обычный дневник без кнопок записи
   await expect(reviewRegion(page)).toHaveAttribute("data-summary-status","stale");
   await expect(activityRegion(page)).toHaveAttribute("data-activity-summary-status","stale");
   await expect(reviewRegion(page)).toContainText("Сохранённый итог питания");
-  await expect(activityRegion(page)).toContainText("Сохранённый итог активности");
+  await expect(activityRegion(page)).not.toContainText("Сохранённый итог активности");
+  expect((await snapshot(page)).book.days[day].activitySummary.assessment).toBe("Сохранённый итог активности");
   for(const name of ["Записать итог","Записать итог активности","Обновить итог","Обновить итог активности"])
     await expect(btn(page,name)).toHaveCount(0);
   expect(await page.evaluate(()=>location.search)).toBe("");
+ }finally{await context.close()}
+});
+
+for(const mobile of [true,false])test("итоги: фоновые отправки не меняют высоту отчётов и положение заметок внизу страницы ("+(mobile?"390":"1280")+")",async({browser})=>{
+ const drive=fake(),initial=activityBook();
+ initial.summarySettings={enabled:true,tone:"soft"};initial.activitySummarySettings={enabled:true};
+ // Create both reports using the real authorized service form (synthetic data).
+ const {context,page}=await setupReview(browser,drive,"scroll-summary",initial,mobile,true);
+ try{
+  await connect(page,true,true);await sync(page);await close(page);await openReviewDate(page);
+  await enterReview(page,"Записано питание");await sync(page);await close(page);
+  await btn(page,"Записать итог активности").click();
+  await page.getByLabel("Оценка активности",{exact:true}).fill("Записаны шаги и упражнение");
+  await page.getByLabel("Посильный совет",{exact:true}).fill("Выберите комфортный вариант.");
+  await btn(page,"Сохранить итог активности").click();await sync(page);await close(page);
+  await page.goto(url);await openReviewDate(page);
+  if(await btn(page,"Статус синхронизации").getAttribute("title")==="Нужно снова войти в Google"){
+    await connect(page,false);await expect(panel(page)).toHaveCount(0);
+  }
+  await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+  const measure=()=>page.evaluate(()=>({
+    height:document.documentElement.scrollHeight,
+    scroll:window.scrollY,
+    notes:document.querySelector(".notes").getBoundingClientRect().top+window.scrollY,
+    nutrition:document.querySelector(".daily-summary").getBoundingClientRect().height,
+    activity:document.querySelector(".activity-summary").getBoundingClientRect().height
+  }));
+  const before=await measure();
+  const gate=drive.pauseNextList();
+  await page.locator(".notes textarea").fill("Обычная заметка");
+  await expect(page.locator(".sync-badge")).toHaveAttribute("data-status","waiting");
+  const pending=await measure();
+  // Normal online listener starts actual background sync; hold the list response to observe busy.
+  try{
+    await page.evaluate(()=>window.dispatchEvent(new Event("online")));
+    await gate.seen;
+    await expect(page.locator(".sync-badge")).toHaveAttribute("data-status","busy");
+    expect(await measure()).toEqual(before);
+  }finally{gate.release()}
+  await expect(page.locator(".sync-badge")).toHaveAttribute("data-status","synced");
+  const after=await measure();
+  console.log("summary layout before/pending/after",before,pending,after);
+  expect(pending).toEqual(before);expect(after).toEqual(before);
+  // A background sync with no queued changes must also leave layout unchanged.
+  const clean=drive.pauseNextList();
+  try{
+    await page.evaluate(()=>window.dispatchEvent(new Event("online")));
+    await clean.seen;
+    await expect(page.locator(".sync-badge")).toHaveAttribute("data-status","busy");
+    expect(await measure()).toEqual(before);
+  }finally{clean.release()}
+  await expect(page.locator(".sync-badge")).toHaveAttribute("data-status","synced");
+  expect(await measure()).toEqual(before);
+ }finally{await context.close()}
+});
+
+test("итоги активности: обычный вид показывает совет и наблюдения, а технические подробности только в служебном",async({browser})=>{
+ const drive=fake(),initial=activityBook();initial.activitySummarySettings={enabled:true};
+ initial.start="2026-12-14";
+ for(let n=14;n<20;n++)initial.days["2026-12-"+n]={...structuredClone(initial.days[day]),food:[],note:"",steps:"3000"};
+ const {context,page}=await setupReview(browser,drive,"activity-clean",initial);
+ try{
+  await connect(page,true,true);await sync(page);await close(page);await openReviewDate(page);
+  await enterActivity(page,"Техническая оценка для служебной вкладки",7);
+  const stored=(await snapshot(page)).book.days[day].activitySummary;
+  await expect(activityRegion(page)).toContainText(stored.assessment);
+  await expect(activityRegion(page)).toContainText("Спокойный тон");
+  await sync(page);await close(page);
+  await page.goto(url);await openReviewDate(page);
+  const region=activityRegion(page);
+  await expect(region).toContainText(stored.trend);await expect(region).toContainText(stored.advice);
+  for(const unwanted of ["Спокойный тон","Готово","Сохранён","Оценка активности",stored.assessment,"Неотмеченные упражнения не считаются пропущенными"])
+    await expect(region).not.toContainText(unwanted);
+  await page.getByRole("spinbutton",{name:/Шаги/}).fill("1000");
+  await expect(region).toHaveAttribute("data-activity-summary-status","stale");
+  await expect(region).toContainText("Старый итог сохранён");
+  expect((await snapshot(page)).book.days[day].activitySummary).toEqual(stored);
+ }finally{await context.close()}
+});
+
+test("итоги питания: в обычной карточке только содержательный текст, в служебной полная информация",async({browser})=>{
+ const drive=fake(),initial=book();initial.summarySettings={enabled:true,tone:"soft"};
+ const {context,page}=await setupReview(browser,drive,"nutrition-clean",initial);
+ try{
+  await connect(page,true,true);await sync(page);await close(page);await openReviewDate(page);
+  await enterReview(page,"Записана порция.", "limited");
+  const saved=(await snapshot(page)).book.days[day].dailySummary;
+  await expect(reviewRegion(page)).toContainText("Ограниченный итог");
+  await expect(reviewRegion(page)).toContainText("Тон:");
+  await expect(reviewRegion(page)).toContainText("Сохранён");
+  await sync(page);await close(page);await page.goto(url);await openReviewDate(page);
+  const region=reviewRegion(page);
+  await expect(page.getByRole("region",{name:"Итоги дня"})).toBeVisible();
+  for(const heading of ["Что хорошо","На что обратить внимание","Один совет"])
+    await expect(region.getByRole("heading",{name:heading,exact:true})).toBeVisible();
+  await expect(region.getByRole("heading",{name:"Итоги дня"})).toHaveCount(0);
+  for(const unwanted of ["Ограниченный итог","Готово","Тон:","Сохранён","Данных недостаточно для полноценного вывода","Отсутствие записи не означает пропущенный приём пищи"])
+    await expect(region).not.toContainText(unwanted);
+  await expect(region).toContainText(saved.advice);
+  expect((await snapshot(page)).book.days[day].dailySummary).toEqual(saved);
  }finally{await context.close()}
 });

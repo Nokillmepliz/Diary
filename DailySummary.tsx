@@ -58,22 +58,22 @@ export function DailySummary({ date,past,settings,report,input,reviewMode,canWri
     setEditor(prev=>prev ? {...prev,draft:{...prev.draft,[field]:value}} : prev);
   }
   const editingStale=!!editor && (editor.snapshot.canonical!==input.canonical || JSON.stringify(editor.expected)!==JSON.stringify(report));
-  return <section className="daily-summary" aria-labelledby={"daily-summary-title-"+date} data-summary-status={status}>
-    <h3 id={"daily-summary-title-"+date}><ClipboardList aria-hidden="true" /> Итоги дня</h3>
-    <div className="daily-summary-meta"><b>{label}</b><small>Тон: {tone}</small></div>
-    {!settings.enabled && <p>Ежедневный разбор отключён. Сохранённый итог остаётся доступен.</p>}
+  return <section className="daily-summary" aria-labelledby={reviewMode?"daily-summary-title-"+date:undefined} aria-label={reviewMode?undefined:"Итоги дня"} data-summary-status={status}>
+    {reviewMode&&<h3 id={"daily-summary-title-"+date}><ClipboardList aria-hidden="true" /> Итоги дня</h3>}
+    {reviewMode&&<div className="daily-summary-meta"><b>{label}</b><small>Тон: {tone}</small></div>}
+    {reviewMode&&!settings.enabled && <p>Ежедневный разбор отключён. Сохранённый итог остаётся доступен.</p>}
     {report ? <>
-      <small>Сохранён {new Date(report.generatedAt).toLocaleString("ru")}</small>
-      {locallyPending && <p role="status">Изменения ещё не подтверждены на Диске.</p>}
+      {reviewMode&&<small>Сохранён {new Date(report.generatedAt).toLocaleString("ru")}</small>}
+      {reviewMode && locallyPending && <p role="status">Изменения ещё не подтверждены на Диске.</p>}
       {stale && <p role="status">Этот итог относится к предыдущим записям. После изменения питания его нужно проверить заново.</p>}
       {report.good && <div><h4>Что хорошо</h4><p>{report.good}</p></div>}
       {report.observations && <div><h4>На что обратить внимание</h4><p>{report.observations}</p></div>}
       <div><h4>Один совет</h4><p>{report.advice}</p></div>
-      {report.status==="limited" && <small>Данных недостаточно для полноценного вывода обо всём дне.</small>}
+      {reviewMode && report.status==="limited" && <small>Данных недостаточно для полноценного вывода обо всём дне.</small>}
     </> : <p>{!past ? "Итог появится не раньше следующего календарного дня." :
       !input.count ? "Нет данных для разбора. Это не означает, что приёмы пищи были пропущены." :
-      "Пока нет сохранённого разбора. Он не создаётся автоматически в браузере."}</p>}
-    {settings.enabled && past && input.count>0 && <>
+      reviewMode?"Пока нет сохранённого разбора. Он не создаётся автоматически в браузере.":"Итог питания пока не готов."}</p>}
+    {reviewMode && settings.enabled && past && input.count>0 && <>
       <p className="summary-basis">Только по записанным порциям ({input.count}). Отсутствие записи не означает пропущенный приём пищи.
         {input.incomplete>0 && " У части порций нет полных данных КБЖУ; возможен только ограниченный итог."}
         {input.approximate>0 && " Есть приблизительные значения."}</p>
