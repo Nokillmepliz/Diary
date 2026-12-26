@@ -25,6 +25,9 @@ const builtins = [...choices.split("|"), "Творог 5%", "Молоко 2,5%"]
   name, v: parseItem(name).v,
   ...(name === "Яйцо" ? { unit: "pieces", pieceWeight: eggWeight } : {}),
 }));
+// Сухие хлопья №2: КБЖУ на 100 г по данным производителя.
+// https://yasnosolnyshko.ru/catalog/khlopya-ovsyanye/khlopya-ovsyanye-2/
+builtins.push({ name: "Овсяные хлопья Ясно Солнышко №2", v: [340, 12, 6, 60], unit: "grams" });
 
 export function catalog(custom: Product[] = []) {
   // Переименованная встроенная карточка заменяет исходную по ID.

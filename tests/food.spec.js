@@ -525,3 +525,17 @@ test("Неизвестные сочетания с предлогами и со�
     await kcal(page, 0);
   }
 });
+
+
+test("Сухие хлопья Ясно Солнышко №2 есть в общем справочнике с точным КБЖУ", async ({ page }) => {
+  const title = "Овсяные хлопья Ясно Солнышко №2";
+  await input(page).fill("Ясно Солнышко");
+  await expect(option(page, title)).toHaveCount(1);
+  await option(page, title).click();
+  await grams(page).fill("100");
+  await kcal(page, 340);
+  await save(page).click();
+  const data = await book(page);
+  expect(data.days[data.start].food[0]).toMatchObject({name: title, g: 100, v: [340, 12, 6, 60]});
+  expect(data.products ?? []).toHaveLength(0);
+});
