@@ -1,4 +1,11 @@
 import React from "react";
+import calfRiseArt from "./coach-art/calf-rise.webp";
+import seatedChestArt from "./coach-art/seated-chest.webp";
+// Approved original illustrations. Embedded into Diary.html by the build.
+const illustrations:Record<string,{src:string;alt:string}> = {
+  "calf-rise":{src:calfRiseArt,alt:"Подъём на носки: сначала обе стопы на полу, затем обе пятки приподняты, руки на спинке устойчивого стула."},
+  "seated-chest":{src:seatedChestArt,alt:"Мягкое раскрытие грудной клетки: сидя прямо, плавно раскрыть руки в стороны, стопы остаются на полу."}
+};
 // Original schematic position cues rather than an anatomical demonstration.
 type Pose={head:[number,number];body:string;arms:string;legs:string;support?:string;gear?:string};
 const P=(head:Pose["head"],body:string,arms:string,legs:string,support?:string,gear?:string):Pose=>({head,body,arms,legs,support,gear});
@@ -22,6 +29,11 @@ function Figure({pose,x}:{pose:Pose;x:number}){
  </g>;
 }
 export function CoachDiagram({id}:{id:string}){
+ const art=illustrations[id];
+ if(art)return <figure className="coach-diagram coach-illustration">
+  <img src={art.src} alt={art.alt} decoding="async" loading="lazy" width={1536} height={1024}/>
+  <figcaption>Слева — исходное положение, справа — движение.</figcaption>
+ </figure>;
  const poses=diagrams[id];if(!poses)return null;
  return <figure className="coach-diagram">
   <svg viewBox="0 0 220 104" role="img" aria-label="Упрощённая схема: исходное положение и движение" preserveAspectRatio="xMidYMid meet">

@@ -1,6 +1,6 @@
 import React, { useRef, useState } from "react";
 import { Check, ClipboardList, Feather } from "lucide-react";
-import { defaultSummarySettings, summaryTextLimit, summaryTones, type DailySummary as Report,
+import { defaultSummarySettings, summaryTextLimit, summaryTones, hasSummaryAdvice, type DailySummary as Report,
   type SummaryDraft, type SummarySettings, type summaryInput } from "./summaryModel";
 
 export function SummaryPreferences({ value }: { value?: SummarySettings }) {
@@ -68,7 +68,7 @@ export function DailySummary({ date,past,settings,report,input,reviewMode,canWri
       {stale && <p role="status">Этот итог относится к предыдущим записям. После изменения питания его нужно проверить заново.</p>}
       {report.good && <div><h4>Что хорошо</h4><p>{report.good}</p></div>}
       {report.observations && <div><h4>На что обратить внимание</h4><p>{report.observations}</p></div>}
-      <div><h4>Один совет</h4><p>{report.advice}</p></div>
+      {(reviewMode||hasSummaryAdvice(report.advice))&&<div><h4>Один совет</h4><p>{report.advice}</p></div>}
       {reviewMode && report.status==="limited" && <small>Данных недостаточно для полноценного вывода обо всём дне.</small>}
     </> : <p>{!past ? "Итог появится не раньше следующего календарного дня." :
       !input.count ? "Нет данных для разбора. Это не означает, что приёмы пищи были пропущены." :
@@ -92,7 +92,7 @@ export function DailySummary({ date,past,settings,report,input,reviewMode,canWri
           value={editor.draft.good} onChange={e=>change("good",e.currentTarget.value)} /></label>
         <label>На что обратить внимание<textarea rows={2} autoComplete="off" maxLength={summaryTextLimit}
           value={editor.draft.observations} onChange={e=>change("observations",e.currentTarget.value)} /></label>
-        <label>Один совет<textarea rows={2} autoComplete="off" required maxLength={summaryTextLimit}
+        <label>Один совет<textarea rows={2} autoComplete="off" maxLength={summaryTextLimit}
           value={editor.draft.advice} onChange={e=>change("advice",e.currentTarget.value)} /></label>
         <label>Полнота данных<select aria-label="Полнота данных" value={editor.draft.status}
           disabled={input.incomplete>0} onChange={e=>change("status",e.currentTarget.value)}>
@@ -102,7 +102,7 @@ export function DailySummary({ date,past,settings,report,input,reviewMode,canWri
         {error && <p role="alert">{error}</p>}
         <div className="backup-actions">
           <button type="button" onClick={()=>{setEditor(null);setError("");}}>Отмена</button>
-          <button type="submit" className="primary" disabled={!canWrite||editingStale||!editor.draft.advice.trim()||
+          <button type="submit" className="primary" disabled={!canWrite||editingStale||
             ![editor.draft.good,editor.draft.observations].some(v=>v.trim())}><Check /> Сохранить итог</button>
         </div>
       </form>}

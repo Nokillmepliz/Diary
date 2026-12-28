@@ -15,6 +15,10 @@ export type DailySummary = SummaryDraft & { generatedAt: string; tone: SummaryTo
 
 export const defaultSummarySettings: SummarySettings = { enabled: false, tone: "soft" };
 export const summaryTextLimit = 2000;
+// Keep the stored schema compatible with 1.29.0 clients: the explicit
+// no-advice phrase is valid legacy text, but does not create an empty rubric.
+export const noAdviceText = "Дополнительных рекомендаций нет.";
+export const hasSummaryAdvice = (value:string)=>!!value.trim()&&value.trim()!==noAdviceText;
 export const isSummaryTone = (v: unknown): v is SummaryTone => summaryTones.some(([tone]) => tone === v);
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const summaryText = (v: unknown): v is string => typeof v === "string" && v.length <= summaryTextLimit;
@@ -57,9 +61,9 @@ export function summaryInput(book: Book, date: string) {
 
 export function makeDailySummary(draft: SummaryDraft, settings: SummarySettings, input: ReturnType<typeof summaryInput>, now = new Date()): DailySummary {
   const value: DailySummary = { good:draft.good.trim(), observations:draft.observations.trim(),
-    advice:draft.advice.trim(), status:input.incomplete ? "limited" : draft.status,
+    advice:draft.advice.trim() || noAdviceText, status:input.incomplete ? "limited" : draft.status,
     generatedAt:now.toISOString(), tone:settings.tone, sourceSignature:input.signature };
   if (!settings.enabled || !input.count || !isDailySummary(value))
-    throw new Error("Заполните итог и один конкретный совет по записанному питанию.");
+    throw new Error("Заполните содержательный итог по записанному питанию.");
   return value;
 }

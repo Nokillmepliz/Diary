@@ -7,6 +7,7 @@ const js = (
   await build({
     entryPoints: ["app.tsx"],
     bundle: true,
+    loader: { ".webp": "dataurl" },
     minify: true,
     write: false,
     define: { "process.env.NODE_ENV": '"production"' },

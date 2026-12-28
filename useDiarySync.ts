@@ -144,18 +144,31 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
   async function exchangeReviews(){
     const who=a.current,drive=auth.current;
     if(reviewRun.current||run.current||!who||!drive?.reviewAllowed||!navigator.onLine||!reviewPrefs(who).enabled)return;
-    const current=()=>sameAccount(a.current,who)&&sameAccount(active(),who)&&auth.current===drive&&drive.reviewAllowed&&reviewPrefs(who).enabled;
+    const current=()=>sameAccount(a.current,who)&&sameAccount(active(),who)&&auth.current===drive&&drive.reviewAllowed&&
+      configuredClient()===who.client&&navigator.onLine&&reviewPrefs(who).enabled;
     const fresh=()=>{if(!current()||run.current)return null;const j=loadJournal(who);return !j.syncedAt||j.pending.length||materialize(j.ops).conflicts.length?null:j.book;};
-    if(!fresh())return;
     reviewRun.current=true;
+    let applied=0;
     try{
+      // The forward exchange must never use an unsynced or conflicting diary.
+      // An explicit exchange button may finish ordinary sync as part of this one action.
+      if(!fresh()){
+        const journal=loadJournal(who);
+        if(materialize(journal.ops).conflicts.length){
+          setReviewStatus("Сначала разрешите конфликты синхронизации.");return;
+        }
+        setReviewStatus("Синхронизируем дневник перед обменом итогами…");
+        await sync();
+        if(!current())return;
+        if(!fresh()){setReviewStatus("Дневник ещё не синхронизирован. Обмен продолжится после сохранения.");return;}
+      }
       const exchange=drive.reviewExchange();let prefs=reviewPrefs(who);
       const files=prefs.files??await exchange.ensureFiles();
       if(!current())return;
       if(!prefs.files){prefs={...prefs,files};localStorage.setItem(reviewKey(who),JSON.stringify(prefs));}
       const response=await exchange.read(files,"response");
       if(!current())return;
-      // Harmless two-way handshake precedes any export of diary information.
+      // Preserve the original separate opt-in and harmless handshake.
       if(!prefs.verified){
         const nonce=prefs.probe??crypto.randomUUID();
         if(!prefs.probe){prefs={...prefs,probe:nonce};localStorage.setItem(reviewKey(who),JSON.stringify(prefs));}
@@ -178,17 +191,29 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
           return result.book;
         });
         if(!current())return;
-        localStorage.setItem(reviewKey(who),JSON.stringify({...prefs,managed:result.managed}));
+        applied=result.applied.length;
+        prefs={...prefs,managed:result.managed};
+        localStorage.setItem(reviewKey(who),JSON.stringify(prefs));
         onBook(saved);
-        setReviewStatus("Получены итоги: "+result.applied.length+". Ожидается синхронизация дневника.");
-        return;
+        setReviewStatus("Получены итоги: "+applied+". Синхронизируем дневник…");
+        // Do not return here: save received summaries to the ordinary journal,
+        // then publish receipts AND any new completed-day requests in this same pass.
+        await sync();
+        if(!current())return;
+        if(!fresh()){
+          setReviewStatus("Итоги сохранены на устройстве. Обмен продолжится после синхронизации.");return;
+        }
       }
       const latest=fresh();if(!latest)return;
-      const request=makeReviewRequest(latest,localToday(),who.id,prefs.managed);
+      const request=makeReviewRequest(latest,localToday(),who.id,reviewPrefs(who).managed);
       if(!current())return;
-      await exchange.writeRequest(files,request,()=>current()&&!run.current);
-      if(current())setReviewStatus(request.items.length?"Ожидают разбора: "+request.items.length+".":"Нет ожидающих итогов.");
-    }catch(e){if(current())setReviewStatus(e instanceof Error?e.message:"Не удалось выполнить обмен итогами. Дневник не изменён.");}
+      await exchange.writeRequest(files,request,()=>{
+        const currentBook=fresh();
+        return !!currentBook&&JSON.stringify(makeReviewRequest(currentBook,localToday(),who.id,reviewPrefs(who).managed))===JSON.stringify(request);
+      });
+      if(current())setReviewStatus((applied?"Получены и синхронизированы итоги: "+applied+". ":"")+
+        (request.items.length?"Ожидают разбора: "+request.items.length+".":"Нет ожидающих итогов."));
+    }catch(e){if(current())setReviewStatus((applied?"Итоги сохранены. ":"")+(e instanceof Error?e.message:"Не удалось завершить обмен итогами."));}
     finally{reviewRun.current=false}
   }
 
@@ -388,13 +413,16 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
   catch { storageError="Локальный журнал не читается. Не очищайте данные браузера."; }
   const authorized = !!auth.current?.valid;
   const reviewAllowed=!!auth.current?.reviewAllowed;
+  const reviewReady=!!journal?.syncedAt&&!journal.pending.length&&!conflicts.length&&!busy&&!error&&!storageError;
   useEffect(()=>{
-    if(!auto||!reviewEnabled||!account||!reviewAllowed)return;
+    if(!auto||!reviewEnabled||!account||!reviewAllowed||!online||!reviewReady)return;
     const check=()=>{if(document.visibilityState==="visible")void exchangeReviews()};
-    check();const timer=window.setInterval(check,60_000);
+    // Re-enter immediately when the ordinary sync finishes, including a reconnect,
+    // a reload or the upload of pending local edits. No dropped initial check.
+    check();const timer=window.setInterval(check,30_000);
     window.addEventListener("focus",check);document.addEventListener("visibilitychange",check);
     return ()=>{window.clearInterval(timer);window.removeEventListener("focus",check);document.removeEventListener("visibilitychange",check)};
-  },[auto,reviewEnabled,account,reviewAllowed]);
+  },[auto,reviewEnabled,account,reviewAllowed,online,reviewReady]);
   const status = !account ? "Google Диск не подключён в этом браузере" :
     busy ? "Отправляется…" :
     !online ? "Сохранено на устройстве · нет сети" :

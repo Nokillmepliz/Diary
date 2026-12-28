@@ -1583,3 +1583,7 @@ form h2 {
 .coach-diagram-gear { stroke-width:2; stroke-dasharray:3 2 }
 .coach-diagram text { font-size:9px; fill:currentColor }
 .coach-diagram figcaption { font-size:.8em; margin-top:.3rem; text-align:center }
+
+.coach-illustration { max-width:32rem }
+.coach-illustration img { display:block; width:100%; height:auto; border-radius:.6rem; }
+.coach-add-plan { display:block; margin:.6rem 0; }

@@ -20,7 +20,10 @@ test("старые резервные копии остаются коррект
  expect(restorePlan(old,next).dates).toEqual([date]); // No silent overwrite on merge.
  expect(()=>readBackup(JSON.stringify({...next,summarySettings:{enabled:true,tone:"abuse"}}))).toThrow();
  expect(()=>readBackup(JSON.stringify({...next,days:{[date]:{...next.days[date],dailySummary:{...report,generatedAt:"invalid"}}}}))).toThrow();
- expect(()=>makeDailySummary({...draft,advice:""},settings,summaryInput(old,date))).toThrow();
+ const noAdvice=makeDailySummary({...draft,observations:"",advice:""},settings,summaryInput(old,date));
+ expect(noAdvice.advice).toBe("Дополнительных рекомендаций нет.");
+ expect(noAdvice.good).toBe(draft.good);expect(noAdvice.observations).toBe("");
+ expect(()=>makeDailySummary({...draft,good:"",observations:"",advice:""},settings,summaryInput(old,date))).toThrow();
  expect(()=>makeDailySummary(draft,settings,summaryInput(old,"2026-12-21"))).toThrow();
 });
 test("новые ключи журнала отдельны от прежних данных, синхронизация и конфликт не стирают еду или заметки",()=>{

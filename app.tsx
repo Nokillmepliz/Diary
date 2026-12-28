@@ -39,6 +39,7 @@ import { DiaryBackup } from "./DiaryBackup";
 import { DiarySync } from "./DiarySync";
 import { DailySummary, SummaryPreferences } from "./DailySummary";
 import { ActivitySummary, ActivitySummaryPreferences } from "./ActivitySummary";
+import {addCoachToPlan,coachAlreadyPlanned} from "./coachPlan";
 import { defaultActivitySummarySettings, makeActivitySummary, sameActivitySource, activitySummaryInput, type ActivitySummary as ActivityReport, type ActivityDraft } from "./activitySummaryModel";
 import { defaultSummarySettings, isSummaryTone, makeDailySummary, summaryInput, type DailySummary as Report, type SummaryDraft } from "./summaryModel";
 import { same } from "./syncModel";
@@ -370,6 +371,26 @@ function App() {
       });
       set(withLegacyPlan(updated));fail(false);
     }catch(e){return e instanceof Error?e.message:"Не удалось сохранить итог активности."}
+  }
+  function addSuggestedExercise(id:string){
+    try{
+      const day=today();
+      if(date>=day)return "Добавлять рекомендации можно только из итога прошедшего дня.";
+      if(sync.account){
+        const saved=sync.updateBook(latest=>{
+          if(!latest)throw new Error("Дневник не найден.");
+          return addCoachToPlan(withLegacyPlan(latest)!,id,date,day);
+        });
+        set(withLegacyPlan(saved));fail(false);
+      }else{
+        const latest=withLegacyPlan(book);
+        if(!latest)return "Дневник не найден.";
+        const next=addCoachToPlan(latest,id,date,day);
+        const saved=persist(next);
+        if(!saved)return "Не удалось сохранить упражнение.";
+        set(saved);
+      }
+    }catch(e){return e instanceof Error?e.message:"Не удалось добавить упражнение."}
   }
   function update(p: Partial<Day>, names = b.names, products = b.products) {
     const day = { ...d, ...p };
@@ -765,7 +786,8 @@ function App() {
             settings={activitySummarySettings} report={d.activitySummary} input={activitySource}
             reviewMode={reviewMode} canWrite={activityCanWrite} syncMessage={!sync.authorized?"Для записи итога активности подключите Google Диск.":
               "Для записи итога активности завершите синхронизацию и разрешите конфликты."}
-            locallyPending={!!sync.account&&sync.pending>0} onSave={saveActivitySummary}/>
+            locallyPending={!!sync.account&&sync.pending>0} onSave={saveActivitySummary}
+            isCoachPlanned={id=>coachAlreadyPlanned(b,id,today())} onAddCoach={addSuggestedExercise}/>
         </section>
         <section className="notes">
           <h2>

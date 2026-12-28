@@ -2,14 +2,19 @@ import React,{useState} from "react";
 import {coachById,coachLibrary} from "./coachLibrary";
 import {CoachDiagram} from "./CoachDiagram";
 
-function ExerciseCard({id}:{id:string}){
+type PlanActions={isPlanned:(id:string)=>boolean;onAdd:(id:string)=>string|undefined};
+function ExerciseCard({id,plan}:{id:string;plan?:PlanActions}){
  const item=coachById(id);
  const [show,setShow]=useState(false);
+ const [planError,setPlanError]=useState("");
  if(!item)return null;
  return <details className="coach-card" onToggle={e=>{if(!e.currentTarget.open)setShow(false)}}>
   <summary>{item.title}<small>{item.equipment}</small></summary>
   <CoachDiagram id={id}/>
   <ol>{item.steps.map(step=><li key={step}>{step}</li>)}</ol>
+  {plan&&<><button className="coach-add-plan" type="button" disabled={plan.isPlanned(id)}
+   onClick={()=>setPlanError(plan.onAdd(id)||"")}>{plan.isPlanned(id)?"✓ Уже в плане на сегодня":"Добавить в план на сегодня"}</button>
+   {planError&&<small role="alert">{planError}</small>}</>}
   <a href={item.source} target="_blank" rel="noopener noreferrer">Источник техники: {item.publisher}</a>
   {item.video&&<div className="coach-video">
    <button type="button" onClick={()=>setShow(!show)}>{show?"Скрыть видео":"Показать видео · на английском"}</button>
@@ -19,10 +24,10 @@ function ExerciseCard({id}:{id:string}){
   </div>}
  </details>;
 }
-export function ExerciseCoach({ids}:{ids:string[]}){
+export function ExerciseCoach({ids,plan}:{ids:string[];plan?:PlanActions}){
  return <section className="exercise-coach" aria-label="Варианты упражнений">
   <h4>Варианты упражнений</h4><small>Выберите удобный вариант. Это не обязательный план, упражнения не добавляются автоматически.</small>
-  {ids.map(id=><ExerciseCard key={id} id={id}/>)}
+  {ids.map(id=><ExerciseCard key={id} id={id} plan={plan}/>)}
   <small>Двигайтесь в комфортном диапазоне и не задерживайте дыхание. При боли, головокружении или необычной одышке остановитесь. Если сомневаетесь, обсудите нагрузку с врачом.</small>
  </section>;
 }

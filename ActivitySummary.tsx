@@ -31,9 +31,9 @@ export function ActivitySummaryPreferences({value}: {value?:ActivitySummarySetti
 
 type Input=ReturnType<typeof activitySummaryInput>;
 type Props={date:string;past:boolean;settings:ActivitySummarySettings;report?:Report;input:Input;reviewMode:boolean;canWrite:boolean;
-  syncMessage:string;locallyPending:boolean;onSave:(draft:ActivityDraft,expected:Report|undefined,snapshot:Input)=>string|undefined};
+  syncMessage:string;locallyPending:boolean;isCoachPlanned?:(id:string)=>boolean;onAddCoach?:(id:string)=>string|undefined;onSave:(draft:ActivityDraft,expected:Report|undefined,snapshot:Input)=>string|undefined};
 const windowLabel=(w:Input["windows"][7])=>w.days+" дней: "+w.recordedDays+" дат с записями, "+w.stepDays+" с шагами, "+w.exerciseDays+" с отмеченными упражнениями";
-export function ActivitySummary({date,past,settings,report,input,reviewMode,canWrite,syncMessage,locallyPending,onSave}:Props){
+export function ActivitySummary({date,past,settings,report,input,reviewMode,canWrite,syncMessage,locallyPending,isCoachPlanned,onAddCoach,onSave}:Props){
   const [editor,setEditor]=useState<{snapshot:Input;expected?:Report;draft:ActivityDraft}|null>(null);
   const [error,setError]=useState("");
   if(!settings.enabled&&!report)return null;
@@ -67,7 +67,7 @@ export function ActivitySummary({date,past,settings,report,input,reviewMode,canW
       {report.windowDays>0&&<div><h4>Наблюдения за {report.windowDays} дней</h4><p>{report.trend}</p></div>}
       {reviewMode&&report.contextUsed&&<small>Учтён уместный контекст из записей веса и питания.</small>}
       {report.advice&&<div><h4>Посильный совет</h4><p>{report.advice}</p></div>}
-      {!!report.exerciseSuggestions?.length&&<ExerciseCoach ids={report.exerciseSuggestions}/>}
+      {!!report.exerciseSuggestions?.length&&<ExerciseCoach ids={report.exerciseSuggestions} plan={past&&!stale&&isCoachPlanned&&onAddCoach?{isPlanned:isCoachPlanned,onAdd:onAddCoach}:undefined}/>}
       {reviewMode&&report.status==="limited"&&<small>Данных недостаточно для полноценного вывода обо всей активности дня.</small>}
       {!reviewMode&&report.status==="limited"&&!hasContent&&!stale&&<p>Пока недостаточно записей для совета.</p>}
     </>:<p>{!past?"Итог появится не раньше следующего календарного дня.":

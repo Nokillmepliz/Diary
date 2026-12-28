@@ -1327,3 +1327,56 @@ test("сессия вкладки: ручная очередь ждёт явно
   expect((await snapshot(page)).book.days[day].note).toBe("Ожидает отправки");
  }finally{await context.close()}
 });
+
+test("карточки: утверждённые изображения и явное добавление в сегодняшний план без отметки",async({browser})=>{
+ const drive=fake(),initial=activityBook();initial.activitySummarySettings={enabled:true,visualSuggestions:true};
+ const {context,page}=await setupReview(browser,drive,"coach-art-and-plan",initial);
+ try{
+  await connect(page,true,true);await sync(page);await close(page);await openReviewDate(page);
+  await btn(page,"Записать итог активности").click();
+  await page.getByLabel("Оценка активности",{exact:true}).fill("Подобраны посильные варианты.");
+  await page.getByText("Предложить варианты упражнений (необязательно)",{exact:true}).click();
+  await page.getByRole("checkbox",{name:/Подъём на носки/}).check();
+  await page.getByRole("checkbox",{name:/Мягкое раскрытие грудной клетки/}).check();
+  await btn(page,"Сохранить итог активности").click();
+  const before=(await snapshot(page)).book;
+  const coach=page.getByRole("region",{name:"Варианты упражнений"});
+  for(const name of ["Подъём на носки","Мягкое раскрытие грудной клетки"]){
+   const card=coach.locator("details.coach-card").filter({hasText:name});
+   await card.locator("summary").click();
+   const img=card.getByRole("img",{name:new RegExp(name)});
+   await expect(img).toBeVisible();await expect.poll(()=>img.evaluate(el=>el.complete&&el.naturalWidth===1536)).toBe(true);
+   expect(await img.getAttribute("src")).toMatch(/^data:image\/webp;base64,/);
+   await card.getByRole("button",{name:"Добавить в план на сегодня",exact:true}).click();
+   await expect(card.getByRole("button",{name:"✓ Уже в плане на сегодня",exact:true})).toBeDisabled();
+  }
+  const after=(await snapshot(page)).book;
+  expect(after.days[day]).toEqual(before.days[day]);
+  const next=after.days["2026-12-21"];expect(next.names).toContain("Подъём на носки");expect(next.names).toContain("Мягкое раскрытие грудной клетки");
+  expect(next.completed??[]).not.toContain("Подъём на носки");expect(next.completed??[]).not.toContain("Мягкое раскрытие грудной клетки");
+  expect(next.reps["Подъём на носки"]).toBeUndefined();expect(next.reps["Мягкое раскрытие грудной клетки"]).toBeUndefined();
+  await sync(page);await close(page);
+  await page.goto(url);await openReviewDate(page);
+  await page.locator("details.coach-card").filter({hasText:"Подъём на носки"}).locator("summary").click();
+  await expect(page.getByRole("button",{name:"✓ Уже в плане на сегодня",exact:true})).toBeDisabled();
+ }finally{await context.close()}
+});
+
+test("удачный день: пустые наблюдения и отсутствие совета не создают пустых рубрик",async({browser})=>{
+ const drive=fake(),initial=book();initial.summarySettings={enabled:true,tone:"soft"};
+ const {context,page}=await setupReview(browser,drive,"nutrition-no-filler",initial);
+ try{
+  await connect(page,true,true);await sync(page);await close(page);await openReviewDate(page);
+  await btn(page,"Записать итог").click();
+  await page.getByLabel("Что хорошо",{exact:true}).fill("Питание получилось разнообразным.");
+  await btn(page,"Сохранить итог").click();
+  const report=(await snapshot(page)).book.days[day].dailySummary;
+  expect(report.advice).toBe("Дополнительных рекомендаций нет.");
+  await sync(page);await close(page);await page.goto(url);await openReviewDate(page);
+  const region=reviewRegion(page);
+  await expect(region.getByRole("heading",{name:"Что хорошо",exact:true})).toBeVisible();
+  await expect(region.getByRole("heading",{name:"Один совет",exact:true})).toHaveCount(0);
+  await expect(region.getByRole("heading",{name:"На что обратить внимание",exact:true})).toHaveCount(0);
+  await expect(region).toContainText("Питание получилось разнообразным.");
+ }finally{await context.close()}
+});
