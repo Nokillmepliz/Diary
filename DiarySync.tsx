@@ -66,7 +66,7 @@ export function DiarySync({ sync, book, close, local, auto, setAuto }: Props) {
     setAskMerge(false);
   }
 
-  function connect() {
+  function connect(explicitReview=false) {
     if (pending || sync.busy) return;
     setError("");
     if (!ready) {
@@ -77,15 +77,19 @@ export function DiarySync({ sync, book, close, local, auto, setAuto }: Props) {
     setPending(true);
     // Вызов popup остаётся непосредственно в обработчике клика.
     const reconnect = !!sync.account && !sync.authorized && client === sync.account.client;
-    void startGoogle(client,reconnect ? sync.account?.email : undefined,!reconnect).then(drive=>{
-      if (reconnect && !sameAccount(sync.account,drive.account))
+    const review = explicitReview || reconnect && sync.reviewEnabled;
+    if(explicitReview&&(!sync.account||client!==sync.account.client)){setPending(false);setError("Сначала подключите текущий аккаунт дневника.");return;}
+    void startGoogle(client,reconnect||explicitReview ? sync.account?.email : undefined,!(reconnect||explicitReview),review).then(drive=>{
+      if ((reconnect||explicitReview) && !sameAccount(sync.account,drive.account))
         throw new Error("Выбран другой аккаунт. Повторите вход с сохранённым аккаунтом дневника.");
+      if(explicitReview&&!drive.reviewAllowed)throw new Error("Google не выдал разрешение на обмен итогами; обычное подключение не изменено.");
       return sync.prepare(drive);
     }).then(connection=>{
       if (!mounted.current) return;
       if (sync.account && sameAccount(sync.account,connection.drive.account)) {
         enable(false,connection);
-        if (reconnect) setCloseAfterReconnect(true);
+        if(explicitReview)sync.enableReviewExchange();
+        else if (reconnect) setCloseAfterReconnect(true);
       }
       else { setAskMerge(false); setPreview(connection); }
     }).catch((e)=>{ if(mounted.current) setError(e instanceof Error ? e.message : "Не удалось подключить Диск."); })
@@ -112,6 +116,16 @@ export function DiarySync({ sync, book, close, local, auto, setAuto }: Props) {
               Синхронизировать автоматически
             </label>
             {auto && <p>Изменения отправляются при открытом дневнике и действующем доступе Google.</p>}
+            <section className="backup-preview" aria-label="Обмен итогами с помощником">
+              <h3>Обмен итогами с помощником</h3>
+              <p>По отдельному разрешению создаются закрытые файлы на вашем Диске. Передаются только сведения для включённого разбора: продукты и порции за нужную дату, шаги и выполненные упражнения, вес и суммарная калорийность только при разрешённом контексте. Сначала отправляется пустой тестовый запрос и проверяется ответ. До успешной проверки сведения дневника не передаются. Заметки, весь дневник и пароли не передаются. Готовые итоги принимаются только при совпадении записей и аккаунта.</p>
+              {sync.reviewEnabled?<><p role="status">{!sync.reviewAllowed?"Нужно снова разрешить Google доступ к файлам обмена.":sync.reviewStatus||"Обмен включён."}</p>
+                <div className="backup-actions"><button type="button" disabled={pending||sync.busy||!sync.authorized||!sync.reviewAllowed} onClick={()=>void sync.exchangeReviews()}>Обменяться итогами сейчас</button>
+                {!sync.reviewAllowed&&<button type="button" disabled={pending||sync.busy} onClick={()=>connect(true)}>Подключить обмен снова</button>}
+                <button type="button" disabled={pending||sync.busy} onClick={()=>action(sync.disableReviewExchange)}>Отключить обмен</button></div>
+                <p>При открытом дневнике и активной автоматической синхронизации запросы проверяются в фоне. Google может потребовать повторного входа после окончания сеанса. При отключении обмен прекращается, ожидающий запрос очищается при наличии доступа. Файлы остаются на вашем Диске.</p>
+              </>:<>{sync.reviewStatus.startsWith("Обмен остановлен")&&<p role="status">{sync.reviewStatus}</p>}<button type="button" disabled={pending||sync.busy||!validClient(client)||!ready} onClick={()=>connect(true)}>Подключить обмен итогами</button></>}
+            </section>
           </>}
           {!preview && <>
             <details open={!validClient(client) || undefined}>
@@ -123,7 +137,7 @@ export function DiarySync({ sync, book, close, local, auto, setAuto }: Props) {
               <p>Нужен публичный OAuth Client ID с разрешённым адресом этого сайта. Пароли и секреты сюда не вводите.</p>
             </details>
             <div className="backup-actions">
-              <button type="button" disabled={!validClient(client)||pending||sync.busy} onClick={connect}>
+              <button type="button" disabled={!validClient(client)||pending||sync.busy} onClick={()=>connect(false)}>
                 {pending ? "Подключаем…" : sync.account ? sync.authorized ? "Сменить аккаунт" : "Подключить Google снова" : "Подключить Google Диск"}
               </button>
               {sync.account && <>

@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';import {stripTypeScriptTypes} from 'node:module';
+const dir=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),uri=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
+const code=stripTypeScriptTypes(fs.readFileSync(path.join(dir,'reviewExchangeDrive.ts'),'utf8'),{mode:'transform'});
+const mockModel=uri('export const reviewExchangeKind="quiet-day-review-exchange-v1"; export const reviewExchangeMaxBytes=256*1024;');
+const {ReviewExchangeDrive,isPrivateReviewMeta}=await import(uri(code.replace(/(['"])\.\/reviewExchangeModel\1/,JSON.stringify(mockModel))));
+const owner='owner',files={folder:'FOLDER1',request:'REQUEST1',response:'RESPONSE1'};
+const metadata=(id,role,parent)=>({id,mimeType:role==='folder'?'application/vnd.google-apps.folder':'application/json',parents:parent?[parent]:['root'],ownedByMe:true,shared:false,trashed:false,size:'100',permissions:[{id:owner,role:'owner',type:'user'}],owners:[{permissionId:owner}],appProperties:{kind:'quiet-day-review-exchange-v1-'+role}});
+const metas={FOLDER1:metadata('FOLDER1','folder'),REQUEST1:metadata('REQUEST1','request','FOLDER1'),RESPONSE1:metadata('RESPONSE1','response','FOLDER1')};
+const initial={schema:1,kind:'quiet-day-review-request',account:owner,items:[]};let request=initial,calls=[];
+async function transport(url,init={}){calls.push({url,method:init.method??'GET'});const u=new URL(url),id=u.pathname.split('/').pop();if(init.method==='PATCH'){request=JSON.parse(init.body);return {id}}if(u.searchParams.get('alt')==='media')return id===files.request?request:{schema:1,kind:'quiet-day-review-response',account:owner,items:[]};return metas[id];}
+const drive=new ReviewExchangeDrive(transport,owner);
+assert(isPrivateReviewMeta(metas.FOLDER1,owner,'folder'));assert(!isPrivateReviewMeta({...metas.FOLDER1,shared:true},owner,'folder'));assert(!isPrivateReviewMeta({...metas.FOLDER1,owners:[{permissionId:'other'}]},owner,'folder'));
+assert(!isPrivateReviewMeta({...metas.REQUEST1,permissions:[{id:'p',role:'owner',type:'user'},{id:'a',role:'reader',type:'anyone'}]},owner,'request','FOLDER1'));
+assert(!isPrivateReviewMeta(metas.REQUEST1,owner,'request','OTHER'));
+assert.equal(await drive.writeRequest(files,initial),false);assert(!calls.some(x=>x.method==='PATCH'));
+const newReq={...initial,items:[{fixture:'synthetic only'}]};
+await assert.rejects(()=>drive.writeRequest(files,newReq,()=>false));assert(!calls.some(x=>x.method==='PATCH'));
+assert.equal(await drive.writeRequest(files,newReq),true);assert.equal(calls.filter(x=>x.method==='PATCH').length,1);
+metas.RESPONSE1.size='99999999';await assert.rejects(()=>drive.read(files,'response'));
+metas.RESPONSE1.size='100';metas.FOLDER1.shared=true;const c=calls.filter(x=>x.method==='PATCH').length;await assert.rejects(()=>drive.writeRequest(files,initial));assert.equal(calls.filter(x=>x.method==='PATCH').length,c);
+console.log('PASS private owner/permissions/parent, no redundant write, revocation guard, size limit and shared-folder failure (mock transport)');

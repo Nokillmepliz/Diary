@@ -2,6 +2,22 @@ import { useEffect, useRef, useState } from "react";
 import type { Book } from "./backup";
 import { activeAccountKey, clientSetting, configuredClient, forgetDriveSession, restoreDriveSession, Drive, DriveError, journalKey, readActive, sameAccount, type Account } from "./googleDrive";
 import { change, emptyJournal, materialize, receive, resolveConflict, type Journal } from "./syncModel";
+import {makeReviewRequest,applyReviewResponse,isReviewProbeResponse,type ManagedReviews} from "./reviewExchangeModel";
+import type {ReviewFiles} from "./reviewExchangeDrive";
+type ReviewPrefs={enabled:boolean;files?:ReviewFiles;managed:ManagedReviews;probe?:string;verified?:true};
+function reviewKey(who:Account){return journalKey(who)+":review-exchange";}
+function reviewPrefs(who:Account|null):ReviewPrefs{
+  if(!who)return {enabled:false,managed:{}};
+  try{
+    const v=JSON.parse(localStorage.getItem(reviewKey(who))||"null");
+    if(!v||v.enabled!==true)return {enabled:false,managed:{}};
+    const valid=(x:unknown):x is string=>typeof x==="string"&&/^[a-zA-Z0-9_-]{1,200}$/.test(x);
+    const files=v.files&&valid(v.files.folder)&&valid(v.files.request)&&valid(v.files.response)?{folder:v.files.folder,request:v.files.request,response:v.files.response}:undefined;
+    const managed:ManagedReviews=Object.fromEntries(Object.entries(v.managed??{}).filter(([k,h])=>/^\d{4}-\d{2}-\d{2}:(nutrition|activity)$/.test(k)&&typeof h==="string"&&/^[0-9a-f]{16}$/.test(h)).slice(0,1000)) as ManagedReviews;
+    return {enabled:true,files,managed,...(files&&valid(v.probe)?{probe:v.probe}:{}),...(files&&v.verified===true?{verified:true as const}:{})};
+  }catch{return {enabled:false,managed:{}}}
+}
+function localToday(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-")}
 
 export function loadJournal(account: Account): Journal {
   const raw = localStorage.getItem(journalKey(account));
@@ -41,6 +57,9 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
   const observed = useRef<string | null>(null);
   const initialized = useRef(false);
   const changedAt = useRef(0);
+  const reviewRun=useRef(false);
+  const [reviewStatus,setReviewStatus]=useState("");
+  const reviewEnabled=reviewPrefs(account).enabled;
 
   function transact(who: Account, modify: (j: Journal) => Journal) {
     if (!sameAccount(a.current,who) || !sameAccount(active(),who)) throw new Error("Аккаунт изменился. Откройте настройки снова.");
@@ -101,6 +120,76 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
         throw new Error("Сначала завершите синхронизацию и разрешите конфликты.");
       return update(current);
     });
+  }
+
+  function enableReviewExchange(){
+    const who=a.current,drive=auth.current;
+    if(!who||!drive?.reviewAllowed||!sameAccount(drive.account,who)||!sameAccount(active(),who))throw new Error("Сначала отдельно разрешите обмен итогами для текущего аккаунта.");
+    const prev=reviewPrefs(who);
+    localStorage.setItem(reviewKey(who),JSON.stringify({...prev,enabled:true}));
+    setReviewStatus("Обмен разрешён. После синхронизации будут созданы закрытые файлы.");
+    tick(v=>v+1);
+  }
+  function disableReviewExchange(){
+    const who=a.current,drive=auth.current;if(!who||!sameAccount(active(),who))throw new Error("Аккаунт изменился.");
+    const files=reviewPrefs(who).files;
+    localStorage.removeItem(reviewKey(who));setReviewStatus("Обмен остановлен. Файлы на Диске не удалены.");tick(v=>v+1);
+    // Revocation is immediate locally. If still authorized, remove queued personal inputs
+    // from the request file; never delete the user's files or alter the diary journal.
+    const off=()=>sameAccount(a.current,who)&&sameAccount(active(),who)&&auth.current===drive&&!!drive?.reviewAllowed&&!reviewPrefs(who).enabled;
+    if(files&&drive&&off())void drive.reviewExchange().writeRequest(files,{schema:1,kind:"quiet-day-review-request",account:who.id,items:[]},off).then(()=>{
+      if(off())setReviewStatus("Обмен остановлен, очередь запросов очищена. Файлы сохранены.");
+    }).catch(()=>{if(off())setReviewStatus("Обмен остановлен. Не удалось очистить прежний запрос на Диске.");});
+  }
+  async function exchangeReviews(){
+    const who=a.current,drive=auth.current;
+    if(reviewRun.current||run.current||!who||!drive?.reviewAllowed||!navigator.onLine||!reviewPrefs(who).enabled)return;
+    const current=()=>sameAccount(a.current,who)&&sameAccount(active(),who)&&auth.current===drive&&drive.reviewAllowed&&reviewPrefs(who).enabled;
+    const fresh=()=>{if(!current()||run.current)return null;const j=loadJournal(who);return !j.syncedAt||j.pending.length||materialize(j.ops).conflicts.length?null:j.book;};
+    if(!fresh())return;
+    reviewRun.current=true;
+    try{
+      const exchange=drive.reviewExchange();let prefs=reviewPrefs(who);
+      const files=prefs.files??await exchange.ensureFiles();
+      if(!current())return;
+      if(!prefs.files){prefs={...prefs,files};localStorage.setItem(reviewKey(who),JSON.stringify(prefs));}
+      const response=await exchange.read(files,"response");
+      if(!current())return;
+      // Harmless two-way handshake precedes any export of diary information.
+      if(!prefs.verified){
+        const nonce=prefs.probe??crypto.randomUUID();
+        if(!prefs.probe){prefs={...prefs,probe:nonce};localStorage.setItem(reviewKey(who),JSON.stringify(prefs));}
+        if(!isReviewProbeResponse(response,who.id,nonce)){
+          await exchange.writeRequest(files,{schema:1,kind:"quiet-day-review-probe",account:who.id,nonce},()=>current()&&!run.current);
+          if(current())setReviewStatus("Проверка канала: отправлен пустой тестовый запрос. Записи пока не передаются.");
+          return;
+        }
+        prefs={...prefs,verified:true};localStorage.setItem(reviewKey(who),JSON.stringify(prefs));
+      }
+      const resultResponse=isReviewProbeResponse(response,who.id,prefs.probe??"")?
+        {schema:1,kind:"quiet-day-review-response",account:who.id,items:[]}:response;
+      const b=fresh();if(!b)return;
+      const preview=applyReviewResponse(b,localToday(),who.id,resultResponse,prefs.managed);
+      if(preview.applied.length){
+        let result=preview;
+        const saved=updateSyncedBook(latest=>{
+          if(!latest||!current())throw new Error("Обмен или аккаунт изменился.");
+          result=applyReviewResponse(latest,localToday(),who.id,resultResponse,prefs.managed);
+          return result.book;
+        });
+        if(!current())return;
+        localStorage.setItem(reviewKey(who),JSON.stringify({...prefs,managed:result.managed}));
+        onBook(saved);
+        setReviewStatus("Получены итоги: "+result.applied.length+". Ожидается синхронизация дневника.");
+        return;
+      }
+      const latest=fresh();if(!latest)return;
+      const request=makeReviewRequest(latest,localToday(),who.id,prefs.managed);
+      if(!current())return;
+      await exchange.writeRequest(files,request,()=>current()&&!run.current);
+      if(current())setReviewStatus(request.items.length?"Ожидают разбора: "+request.items.length+".":"Нет ожидающих итогов.");
+    }catch(e){if(current())setReviewStatus(e instanceof Error?e.message:"Не удалось выполнить обмен итогами. Дневник не изменён.");}
+    finally{reviewRun.current=false}
   }
 
   async function prepare(drive: Drive): Promise<Connection> {
@@ -298,6 +387,14 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
   try { if (journal) conflicts=materialize(journal.ops).conflicts; }
   catch { storageError="Локальный журнал не читается. Не очищайте данные браузера."; }
   const authorized = !!auth.current?.valid;
+  const reviewAllowed=!!auth.current?.reviewAllowed;
+  useEffect(()=>{
+    if(!auto||!reviewEnabled||!account||!reviewAllowed)return;
+    const check=()=>{if(document.visibilityState==="visible")void exchangeReviews()};
+    check();const timer=window.setInterval(check,60_000);
+    window.addEventListener("focus",check);document.addEventListener("visibilitychange",check);
+    return ()=>{window.clearInterval(timer);window.removeEventListener("focus",check);document.removeEventListener("visibilitychange",check)};
+  },[auto,reviewEnabled,account,reviewAllowed]);
   const status = !account ? "Google Диск не подключён в этом браузере" :
     busy ? "Отправляется…" :
     !online ? "Сохранено на устройстве · нет сети" :
@@ -308,6 +405,6 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
   const badge = !account ? "local" : busy ? "busy" : conflicts.length || storageError || error || !authorized ? "notice" :
     !online || journal?.pending.length ? "waiting" : journal?.syncedAt ? "synced" : "waiting";
   return { account, authorized, busy, error:storageError || error, status, conflicts, badge,
-    syncedAt:journal?.syncedAt, pending:journal?.pending.length ?? 0, save, updateBook, updateSyncedBook, sync, prepare, activate, resolve, detach };
+    syncedAt:journal?.syncedAt, pending:journal?.pending.length ?? 0, save, updateBook, updateSyncedBook, sync, prepare, activate, resolve, detach, reviewEnabled, reviewAllowed, reviewStatus, enableReviewExchange, disableReviewExchange, exchangeReviews };
 }
 export type DiarySync = ReturnType<typeof useDiarySync>;

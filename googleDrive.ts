@@ -1,5 +1,6 @@
 import { readBatch, same, type Batch } from "./syncModel";
 import driveConfig from "./drive-config.json";
+import {ReviewExchangeDrive,reviewScope} from "./reviewExchangeDrive";
 
 const scope = "https://www.googleapis.com/auth/drive.appdata";
 const base = "https://www.googleapis.com/drive/v3";
@@ -52,12 +53,12 @@ export class DriveError extends Error {
   }
 }
 
-export function startGoogle(client: string, hint?: string, pickAccount = true): Promise<Drive> {
+export function startGoogle(client: string, hint?: string, pickAccount = true, review = false): Promise<Drive> {
   const api = oauth();
   if (!api) return Promise.reject(new Error("Google ещё не загрузился. Повторите нажатие."));
   return new Promise((ok,fail) => {
     api.initTokenClient({
-      client_id: client, scope, include_granted_scopes: false,
+      client_id: client, scope: review ? scope+" "+reviewScope : scope, include_granted_scopes: false,
       error_callback: () => fail(new Error("Окно Google закрыто или заблокировано браузером.")),
       callback: (token) => {
         if (!validToken(token.access_token) || !hasScope(token.scope) || token.error) {
@@ -77,6 +78,8 @@ export class Drive {
   constructor(private token: string, private expires: number, private client: string,private grantedScope:string) {}
   get valid() { return Date.now() + 10_000 < this.expires; }
   get expiresAt(){return this.expires}
+  get reviewAllowed(){return this.valid&&this.grantedScope.split(/\s+/).includes(reviewScope)}
+  reviewExchange(){if(!this.reviewAllowed||!this.account)throw new Error("Сначала отдельно разрешите обмен итогами.");return new ReviewExchangeDrive((url,init)=>this.request(url,init,true),this.account.id);}
   rememberSession(){
     if(!this.valid||!this.account||!hasScope(this.grantedScope)||this.client!==configuredClient())return;
     try{sessionStorage.setItem(sessionKey,JSON.stringify({token:this.token,expiresAt:this.expires,client:this.client,account:this.account.id,scope:this.grantedScope}));}catch{/* memory-only fallback */}
@@ -90,13 +93,13 @@ export class Drive {
     this.token="";
   }
 
-  private async request<T>(url: string, init?: RequestInit): Promise<T> {
+  private async request<T>(url: string, init?: RequestInit, reviewOnly=false): Promise<T> {
     if (!this.valid) {this.invalidate();throw new DriveError(401);}
     const response = await fetch(url, {
       ...init, cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(25_000),
       headers: { ...init?.headers, Authorization: "Bearer " + this.token },
     });
-    if (!response.ok) {if(response.status===401||response.status===403)this.invalidate();throw new DriveError(response.status);}
+    if (!response.ok) {if(response.status===401||response.status===403&&!reviewOnly)this.invalidate();throw new DriveError(response.status);}
     return response.json();
   }
 

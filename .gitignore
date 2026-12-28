@@ -6,3 +6,8 @@ blob-report/
 .env
 .env.*
 !.env.example
+
+# Private diary exports and review drafts must never be committed.
+quiet-day-*.json
+Итоги-*.json
+Итоги-*.txt
