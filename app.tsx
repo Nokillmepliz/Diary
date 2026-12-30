@@ -265,10 +265,11 @@ function App() {
       return false;
     }
   }
-  function save(b: Book) {
+  function save(b: Book, retainUnsaved = true) {
     const saved = persist(b);
     if (saved) set(saved);
-    else if (!sync.account) set(b);
+    else if (!sync.account && retainUnsaved) set(b);
+    return !!saved;
   }
   function restore(next: Book) {
     try {
@@ -392,16 +393,28 @@ function App() {
       }
     }catch(e){return e instanceof Error?e.message:"Не удалось добавить упражнение."}
   }
-  function update(p: Partial<Day>, names = b.names, products = b.products) {
+  function update(p: Partial<Day>, names = b.names, products = b.products, retainUnsaved = true) {
     const day = { ...d, ...p };
     const next = { ...b, names, products, days: { ...b.days, [date]: day } };
     if (date === today() && (p.names || p.reps))
       next.plannedReps = repsFor(day.names, day.reps);
-    save(next);
+    return save(next, retainUnsaved);
   }
   function updateExercises(names: string[]) {
     const completed = d.completed?.filter((name) => names.includes(name));
     update({ names, completed }, date === today() ? names : b.names);
+  }
+  function updateExerciseSets(name: string, values: number[]) {
+    if (values.some(n => !Number.isSafeInteger(n) || n <= 0)) return false;
+    const sum = values.reduce((total, n) => total + n, 0);
+    if (!Number.isSafeInteger(sum)) return false;
+    const sets = { ...d.exerciseSets };
+    if (values.length) Object.defineProperty(sets, name, { value: values, writable: true, enumerable: true, configurable: true });
+    else delete sets[name];
+    return update({
+      reps: { ...d.reps, [name]: values.length ? String(sum) : "" },
+      exerciseSets: Object.keys(sets).length ? sets : undefined,
+    }, b.names, b.products, false);
   }
   function toggleExercise(name: string) {
     const completed = d.completed ?? [];
@@ -774,6 +787,8 @@ function App() {
             key={date}
             names={d.names}
             reps={d.reps}
+            sets={d.exerciseSets}
+            onSets={updateExerciseSets}
             completed={d.completed}
             previous={previousReps(b.days, date, d.names)}
             onToggle={toggleExercise}

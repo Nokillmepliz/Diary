@@ -3,7 +3,7 @@ import type { Item } from "./food";
 import { cardId, type Product } from "./foodEditor";
 
 const settings = ["start", "initial", "target", "kcal", "goal", "names", "plannedReps", "summarySettings", "activitySummarySettings"] as const;
-const fields = ["note", "weight", "steps", "reps", "completed", "names", "dailySummary", "activitySummary"] as const;
+const fields = ["note", "weight", "steps", "reps", "exerciseSets", "completed", "names", "dailySummary", "activitySummary"] as const;
 type Path = ["s", typeof settings[number]] | ["p", string] |
   ["d", string, typeof fields[number]] | ["f", string, string] | ["o", string];
 export type Op = { id: string; key: string; parents: string[]; value: unknown; at: number; device: string };
@@ -213,5 +213,5 @@ export function conflictTitle(key: string) {
   if (p[0] === "p") return "Карточка продукта";
   if (p[0] === "o") return p[1] + " · порядок еды";
   if (p[0] === "f") return p[1] + " · порция";
-  return p[1] + " · " + ({note:"заметка",weight:"вес",steps:"шаги",reps:"повторы",names:"упражнения",completed:"отметки",dailySummary:"итог дня",activitySummary:"итог активности"}[p[2]]);
+  return p[1] + " · " + ({note:"заметка",weight:"вес",steps:"шаги",reps:"повторы",exerciseSets:"подходы",names:"упражнения",completed:"отметки",dailySummary:"итог дня",activitySummary:"итог активности"}[p[2]]);
 }

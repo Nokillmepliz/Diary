@@ -1380,3 +1380,29 @@ test("удачный день: пустые наблюдения и отсутс
   await expect(region).toContainText("Питание получилось разнообразным.");
  }finally{await context.close()}
 });
+
+test("Подходы и общие повторы синхронизируются между ПК и телефоном",async({browser})=>{
+  const drive=fake(), initial=book(), name="Отжимания";
+  initial.names=[name]; initial.plannedReps={[name]:"20"};
+  Object.assign(initial.days[day],{names:[name],reps:{[name]:"20"},completed:[name]});
+  const pc=await setup(browser,drive,"exercise-sets",initial);
+  const phone=await setup(browser,drive,"exercise-sets",null,true);
+  try {
+    await connect(pc.page,true,true); await sync(pc.page); await close(pc.page);
+    const toggle=p=>btn(p,"Подходы — "+name);
+    const input=p=>p.getByRole("spinbutton",{name:name+", повторы подхода",exact:true});
+    await toggle(pc.page).click();await input(pc.page).fill("20");await input(pc.page).press("Enter");
+    await expect(pc.page.getByLabel(name,{exact:true})).toHaveValue("40");
+    await sync(pc.page);await close(pc.page);
+    await connect(phone.page,true,false);await sync(phone.page);await close(phone.page);
+    await expect(phone.page.getByLabel(name,{exact:true})).toHaveValue("40");
+    await expect(toggle(phone.page)).toHaveText("2 подх.");
+    await toggle(phone.page).click();await input(phone.page).fill("12");await input(phone.page).press("Enter");
+    await sync(phone.page);await close(phone.page);
+    await sync(pc.page);await close(pc.page);
+    await expect(pc.page.getByLabel(name,{exact:true})).toHaveValue("52");
+    const pcBook=(await snapshot(pc.page)).book;
+    expect(pcBook.days[day].exerciseSets[name]).toEqual([20,20,12]);
+    expect(pcBook.days[day].reps[name]).toBe("52");
+  } finally {await pc.context.close();await phone.context.close();}
+});

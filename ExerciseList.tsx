@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Check, GripVertical, X } from "lucide-react";
+import { Check, ChevronDown, GripVertical, Plus, X } from "lucide-react";
 
 type Props = {
   names: string[];
   reps: Record<string, string>;
+  sets?: Record<string, number[]>;
+  onSets: (name: string, values: number[]) => boolean;
   completed?: string[];
   previous: ReadonlyMap<string, string>;
   onToggle: (name: string) => void;
@@ -22,7 +24,61 @@ type Drag = {
 // В aria-describedby пробел разделяет идентификаторы, в названии он допустим.
 const previousId = (name: string) => "previous-" + encodeURIComponent(name);
 
-export function ExerciseList({ names, reps, completed = [], previous, onToggle, onNames, onReps }: Props) {
+const setCount = (n: number) => n % 100 >= 11 && n % 100 <= 14 ? "подходов" :
+  n % 10 === 1 ? "подход" : n % 10 >= 2 && n % 10 <= 4 ? "подхода" : "подходов";
+function ApproachPanel({ name, values, legacy, onSave }: {
+  name: string; values: number[]; legacy: string; onSave: (values: number[]) => boolean;
+}) {
+  const [draft, setDraft] = useState("");
+  const [editing, setEditing] = useState<number | null>(null);
+  const [keep, setKeep] = useState(true);
+  const input = useRef<HTMLInputElement>(null);
+  const prior = /^\d+$/.test(legacy) && Number.isSafeInteger(+legacy) && +legacy > 0 ? +legacy : 0;
+  const total = values.reduce((a, b) => a + b, 0);
+  const mismatch = values.length > 0 && String(total) !== legacy;
+  const number = /^\d+$/.test(draft) ? Number(draft) : NaN;
+  const base = !values.length && prior && keep ? [prior] : values;
+  const resulting = editing === null ? [...base, number] : values.map((n,i) => i === editing ? number : n);
+  const valid = Number.isSafeInteger(number) && number > 0 && Number.isSafeInteger(resulting.reduce((a,b) => a+b,0));
+  function clear() { setDraft(""); setEditing(null); }
+  function save() { if (valid && !mismatch && onSave(resulting)) clear(); }
+  // An incoming sync can change the list while an editor is open. Don't keep
+  // an index referring to a different approach after that change.
+  const version = values.join(",");
+  useEffect(() => { if (editing !== null) clear(); }, [version]);
+  return (
+    <div className="approach-panel" aria-label={"Подходы упражнения " + name}>
+      {mismatch && <p className="approach-note">Сумма подходов ({total}) отличается от сохранённых повторов ({legacy || "—"}). После проверки синхронизации можно восстановить сумму из списка.</p>}
+      {mismatch && <button type="button" onClick={() => onSave(values)}>Восстановить сумму</button>}
+      {!values.length && prior > 0 && <>
+        <label className="approach-legacy">
+          <input type="checkbox" checked={keep} onChange={e => setKeep(e.target.checked)} />
+          <span>Включить прежние {prior} как первый подход</span>
+        </label>
+        <small className="approach-note">Если число было только планом, снимите галочку.</small>
+        {keep && <button type="button" className="approach-convert" onClick={() => onSave([prior])}>Записать как первый подход</button>}
+      </>}
+      {values.length > 0 && (
+        <ol className="approach-list">
+          {values.map((n,i) => <li key={i}>
+            <span>{i+1}.</span>
+            <button type="button" className="approach-edit" disabled={mismatch} aria-label={name + ", изменить подход " + (i+1)} onClick={() => { setEditing(i); setDraft(String(n)); input.current?.focus(); }}>{n} повт.</button>
+            <button type="button" className="approach-remove" aria-label={name + ", удалить подход " + (i+1)} disabled={mismatch} onClick={() => { if (onSave(values.filter((_,idx) => idx !== i))) clear(); }}><X /></button>
+          </li>)}
+        </ol>
+      )}
+      <div className="approach-add">
+        <input ref={input} type="number" min="1" step="1" inputMode="numeric" placeholder="Повторы" aria-label={name + ", повторы подхода"} value={draft}
+          onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); save(); } }} />
+        <button type="button" disabled={!valid || mismatch} onClick={save}>{editing === null ? <><Plus /> Добавить</> : "Сохранить"}</button>
+        {editing !== null && <button type="button" aria-label="Отменить изменение подхода" onClick={clear}><X /></button>}
+      </div>
+      {editing !== null && <small className="approach-note">Изменяется подход {editing+1}</small>}
+    </div>
+  );
+}
+
+export function ExerciseList({ names, reps, sets = {}, completed = [], previous, onToggle, onNames, onReps, onSets }: Props) {
   const list = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const [preview, setPreview] = useState<{
@@ -32,6 +88,7 @@ export function ExerciseList({ names, reps, completed = [], previous, onToggle, 
     height: number;
   } | null>(null);
   const [announcement, announce] = useState("");
+  const [expanded, setExpanded] = useState<string | null>(null);
 
   function move(from: number, to: number) {
     if (from === to || to < 0 || to >= names.length) return;
@@ -108,12 +165,14 @@ export function ExerciseList({ names, reps, completed = [], previous, onToggle, 
     <>
       {names.length > 0 && <small className="reps-heading" id="reps-heading">Повторы</small>}
       <div ref={list} className={dragging ? "exercises dragging" : "exercises"}>
-        {names.map((name, i) => (
-          <div
-            key={name}
-            className={"line exercise" + (preview?.from === i ? " moving" : "")}
-            style={{ transform: "translateY(" + offset(i) + "px)" }}
-          >
+        {names.map((name, i) => {
+          const values = Object.hasOwn(sets, name) ? sets[name] : [];
+          const open = expanded === name;
+          const total = values.reduce((a,b) => a+b,0);
+          const mismatch = values.length > 0 && String(total) !== (reps[name] || "");
+          return <div key={name} className={"exercise-wrap" + (preview?.from === i ? " moving" : "")}
+            style={{ transform: "translateY(" + offset(i) + "px)" }}>
+          <div className="line exercise">
             {names.length > 1 && (
               <button
                 type="button"
@@ -175,6 +234,7 @@ export function ExerciseList({ names, reps, completed = [], previous, onToggle, 
             >
               <span aria-hidden="true"><Check strokeWidth={3} /></span>
             </button>
+            <div className="exercise-reps-group">
             <input
               aria-label={name}
               aria-describedby={previous.has(name) ? "reps-heading " + previousId(name) : "reps-heading"}
@@ -182,10 +242,17 @@ export function ExerciseList({ names, reps, completed = [], previous, onToggle, 
               min="0"
               placeholder="—"
               value={reps[name] || ""}
+              readOnly={values.length > 0}
               onChange={(e) =>
                 e.target.validity.valid && onReps(name, e.target.value)
               }
             />
+            <button type="button" className={"approach-toggle" + (mismatch ? " approach-mismatch" : "")} aria-expanded={open}
+              aria-label={"Подходы — " + name} title={mismatch ? "Проверьте расхождение суммы после синхронизации" : values.length ? values.length + " " + setCount(values.length) : "Добавить подходы"}
+              onClick={() => setExpanded(open ? null : name)}>
+              {mismatch && "! "}{values.length ? values.length + " подх." : "Подходы"} <ChevronDown />
+            </button>
+            </div>
             <button
               aria-label="Убрать упражнение"
               onClick={() => onNames(names.filter((n) => n !== name))}
@@ -193,7 +260,9 @@ export function ExerciseList({ names, reps, completed = [], previous, onToggle, 
               <X />
             </button>
           </div>
-        ))}
+          {open && <ApproachPanel name={name} values={values} legacy={reps[name] || ""} onSave={values => onSets(name, values)} />}
+          </div>;
+        })}
       </div>
       <span className="exercise-status" role="status">{announcement}</span>
     </>

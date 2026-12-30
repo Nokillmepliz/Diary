@@ -188,3 +188,20 @@ test("предпросмотр умещается на телефоне и за�
   await expect(dialog).toHaveCount(0);
   expect(await saved(page)).toEqual(sample());
 });
+
+test("Резервная копия сохраняет подходы и отклоняет некорректную разбивку", async ({ page }) => {
+  const b = sample();
+  b.days[firstDate].exerciseSets = {"Приседания":[5,7]};
+  await open(page);
+  const broken = JSON.parse(JSON.stringify(b));
+  broken.days[firstDate].exerciseSets["Приседания"]=[5,-7];
+  await choose(page,envelope(broken));
+  await expect(page.getByRole("alert")).toContainText("повреждены");
+  await choose(page,envelope(b));
+  await btn(page,"Восстановить дневник").click();
+  expect(await saved(page)).toEqual(b);
+  await page.reload();
+  await page.locator(".hero-date input").fill(firstDate);
+  await expect(page.getByLabel("Приседания",{exact:true})).toHaveValue("12");
+  await expect(btn(page,"Подходы — Приседания")).toHaveText("2 подх.");
+});

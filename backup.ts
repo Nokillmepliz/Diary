@@ -16,6 +16,7 @@ export type Day = {
   weight: string;
   steps: string;
   reps: Record<string, string>;
+  exerciseSets?: Record<string, number[]>;
   completed?: string[];
   names: string[];
 };
@@ -39,6 +40,9 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
 const isText = (v: unknown): v is string => typeof v === "string";
 const isList = (v: unknown): v is string[] => Array.isArray(v) && v.every(isText);
 const isMap = (v: unknown) => isObject(v) && Object.values(v).every(isText);
+const isExerciseSets = (v: unknown) => isObject(v) && Object.values(v).every(sets =>
+  Array.isArray(sets) && sets.length > 0 && sets.every(n => Number.isSafeInteger(n) && n > 0)
+  && Number.isSafeInteger(sets.reduce((sum, n) => sum + n, 0)));
 const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
 const isNutrition = (v: unknown) => Array.isArray(v) && (v.length === 0 || v.length === 4) && v.every(isNumber);
 const optional = (v: unknown, check: (v: unknown) => boolean) => v === undefined || check(v);
@@ -76,7 +80,7 @@ function isPortion(v: unknown) {
 function isDay(v: unknown) {
   return isObject(v) && Array.isArray(v.food) && v.food.every(isPortion) &&
     isText(v.note) && isText(v.weight) && isText(v.steps) &&
-    isList(v.names) && isMap(v.reps) && optional(v.completed, isList) && optional(v.dailySummary, isDailySummary) && optional(v.activitySummary, isActivitySummary);
+    isList(v.names) && isMap(v.reps) && optional(v.exerciseSets, isExerciseSets) && optional(v.completed, isList) && optional(v.dailySummary, isDailySummary) && optional(v.activitySummary, isActivitySummary);
 }
 
 function isBook(v: unknown): v is Book {
