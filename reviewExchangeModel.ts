@@ -8,7 +8,7 @@ export type ManagedReviews=Record<string,string>;
 type Kind="nutrition"|"activity";
 type Signature = {source:string;trend?:string;context?:string;window?:0|7|14};
 type Item={id:string;date:string;kind:Kind;signature:Signature;prior:string|null;data:unknown};
-export type ReviewRequest={schema:1;kind:"quiet-day-review-request";account:string;items:Item[];receipts?:{date:string;kind:Kind;fingerprint:string}[]};
+export type ReviewRequest={schema:1;kind:"quiet-day-review-request";account:string;items:Item[];prepared?:Item[];receipts?:{date:string;kind:Kind;fingerprint:string}[]};
 export type ReviewProbe={schema:1;kind:"quiet-day-review-probe";account:string;nonce:string};
 export function isReviewProbeResponse(value:unknown,account:string,nonce:string){
   return plain(value)&&Object.keys(value).length===4&&keys(value,["schema","kind","account","nonce"])&&value.schema===1&&value.kind==="quiet-day-review-probe-response"&&value.account===account&&value.nonce===nonce&&validId(nonce);
@@ -31,8 +31,8 @@ function contextFacts(book:Book,date:string,days:7|14){
     return {date:d,weight:readableWeight(row?.weight),energy:food.length?bounded(food.reduce((s,x)=>s+((x.v?.[0]??0)*x.g/100),0)):null};
   });
 }
-function candidate(book:Book,date:string,kind:Kind,today:string,managed:ManagedReviews):Item|null{
-  if(!validDate(date)||date>=today||!Object.hasOwn(book.days,date))return null;
+function candidate(book:Book,date:string,kind:Kind,managed:ManagedReviews):Item|null{
+  if(!validDate(date)||!Object.hasOwn(book.days,date))return null;
   const day=book.days[date],stored=kind==="nutrition"?day.dailySummary:day.activitySummary;
   const prior=stored?reportFingerprint(stored):null;
   // Never replace a manually authored/external report; only our previously applied report
@@ -64,10 +64,13 @@ export function makeReviewRequest(book:Book,today:string,account:string,managed:
       if(report&&managed[key(date,kind)]===reportFingerprint(report)&& receipts.length<28)receipts.push({date,kind,fingerprint:reportFingerprint(report)});
     }
   }
-  const request:ReviewRequest={schema:1,kind:"quiet-day-review-request",account,items,...(receipts.length?{receipts}:{})};
+  // A future request contains exactly the same minimal facts and ID as the
+  // eventual closed-day request. It is never applied before the date closes.
+  const prepared=(["nutrition","activity"] as const).map(kind=>candidate(book,today,kind,managed)).filter((item):item is Item=>item!==null);
+  const request:ReviewRequest={schema:1,kind:"quiet-day-review-request",account,items,...(receipts.length?{receipts}:{}),...(prepared.length?{prepared}:{})};
   for(const date of Object.keys(book.days).filter(x=>validDate(x)&&x<today).sort()){
     for(const kind of ["nutrition","activity"] as const){
-      const item=candidate(book,date,kind,today,managed);if(item)items.push(item);
+      const item=candidate(book,date,kind,managed);if(item)items.push(item);
       if(items.length>=28)return request;
     }
   }

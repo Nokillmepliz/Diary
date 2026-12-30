@@ -40,7 +40,7 @@ test("защищённый обмен: отдельное согласие, за
   return send(404,{});
  });
  await context.addInitScript(({client,fixture})=>{window.testScopes=[];localStorage.setItem("quiet-day-drive-client",client);if(!localStorage.getItem("quiet-day-v1"))localStorage.setItem("quiet-day-v1",JSON.stringify(fixture));if(!localStorage.getItem("quiet-day-drive-auto"))localStorage.setItem("quiet-day-drive-auto","off");},{client,fixture});
- const page=await context.newPage();const btn=name=>page.getByRole("button",{name,exact:true});
+ let page=await context.newPage();const btn=name=>page.getByRole("button",{name,exact:true});
  try{
   await page.clock.setFixedTime(new Date("2026-12-20T23:58:00+03:00"));await page.goto("http://127.0.0.1:"+server.address().port+"/Diary.html");
   await btn("Статус синхронизации").click();await page.waitForFunction(()=>!!window.google?.accounts?.oauth2);await btn("Подключить Google Диск").click();await btn("Загрузить локальный дневник").click();
@@ -51,7 +51,7 @@ test("защищённый обмен: отдельное согласие, за
   expect((await page.evaluate(()=>window.testScopes)).at(-1)).toContain("https://www.googleapis.com/auth/drive.file");
   await btn("Обменяться итогами сейчас").click();await expect.poll(()=>reviewRequest?.kind).toBe("quiet-day-review-probe");expect(normal.size).toBe(3);expect(requestWrites).toBe(1);expect(Object.keys(reviewRequest).sort()).toEqual(["account","kind","nonce","schema"]);responseContent={schema:1,kind:"quiet-day-review-probe-response",account,nonce:"wrong"};
   await btn("Обменяться итогами сейчас").click();await expect(page.getByText("Проверка канала: отправлен пустой тестовый запрос. Записи пока не передаются.")).toBeVisible();expect(reviewRequest.kind).toBe("quiet-day-review-probe");expect(requestWrites).toBe(1);responseContent={schema:1,kind:"quiet-day-review-probe-response",account,nonce:reviewRequest.nonce};
-  await btn("Обменяться итогами сейчас").click();await expect.poll(()=>reviewRequest?.items?.length??0).toBe(2);expect(requestWrites).toBe(2);
+  await btn("Обменяться итогами сейчас").click();await expect.poll(()=>reviewRequest?.items?.length??0).toBe(2);expect(requestWrites).toBe(2);expect(reviewRequest.prepared.map(x=>x.date)).toEqual([nextDate,nextDate]);
   const serialized=JSON.stringify(reviewRequest);expect(serialized).not.toContain("НЕ ПЕРЕДАВАТЬ");expect(serialized).not.toContain('"id":"fixture"');
   const generatedAt=new Date("2026-12-20T09:00:00Z").toISOString();
   responseContent={schema:1,kind:"quiet-day-review-response",account,items:reviewRequest.items.map(x=>({id:x.id,date:x.date,kind:x.kind,report:x.kind==="nutrition"?{good:"Проверенный итог",observations:"Синтетический тест",advice:"Совет",status:"ready",tone:"plain",generatedAt,sourceSignature:x.signature.source}:{assessment:"Проверенная активность",advice:"Совет",trend:"",windowDays:0,status:"ready",generatedAt,sourceSignature:x.signature.source}}))};
@@ -64,6 +64,7 @@ test("защищённый обмен: отдельное согласие, за
   // and publishes both receipts and new requests for the newly closed day.
   await expect.poll(()=>reviewRequest?.receipts?.length??0).toBe(2);
   expect(reviewRequest.items.map(x=>x.date)).toEqual([nextDate,nextDate]);
+  expect(reviewRequest.prepared.map(x=>x.date)).toEqual([thirdDate,thirdDate]);
   await expect(page.getByText("Синхронизировано",{exact:true}).first()).toBeVisible();
   expect([...journal.values()].some(batch=>JSON.stringify(batch).includes("Проверенный итог"))).toBe(true);
   responseContent={schema:1,kind:"quiet-day-review-response",account,items:reviewRequest.items.map(x=>({id:x.id,date:x.date,kind:x.kind,report:x.kind==="nutrition"?{good:"Всё по делу, без лишних советов.",observations:"",advice:"Дополнительных рекомендаций нет.",status:"ready",tone:"plain",generatedAt,sourceSignature:x.signature.source}:{assessment:"Второй день",advice:"Совет",trend:"",windowDays:0,status:"ready",generatedAt,sourceSignature:x.signature.source}}))};
@@ -76,20 +77,31 @@ test("защищённый обмен: отдельное согласие, за
   expect(two.days[nextDate].activitySummary.assessment).toBe("Второй день");
   expect(two.days[nextDate].note).toBe(fixture.days[nextDate].note);
   expect((await page.evaluate(()=>window.testScopes)).length).toBe(0);
-  // A full night has passed, OAuth is expired. One normal Google reconnect
-  // is the only user action; the review request is sent without pressing exchange.
-  await page.clock.setFixedTime(new Date("2026-12-22T09:00:00+03:00"));await page.reload();
+  // Close before midnight. Prepared items were already on Drive, so the
+  // background worker can prepare them without an open browser.
+  expect(reviewRequest.prepared.map(x=>x.date)).toEqual([thirdDate,thirdDate]);
+  const beforeEdit=reviewRequest.prepared.find(x=>x.kind==="activity").id;
+  // A real final edit triggers ordinary automatic sync and refreshes tomorrow's
+  // snapshot without the user opening the exchange dialog or waiting overnight.
+  await page.getByRole("spinbutton",{name:/Шаги/}).fill("4321");
+  await expect.poll(()=>reviewRequest.prepared?.find(x=>x.kind==="activity")?.data.steps,{timeout:12000}).toBe(4321);
+  expect(reviewRequest.prepared.find(x=>x.kind==="activity").id).not.toBe(beforeEdit);
+  const prepared=structuredClone(reviewRequest.prepared);
+  await page.close();
+  responseContent={schema:1,kind:"quiet-day-review-response",account,items:prepared.map(x=>({id:x.id,date:x.date,kind:x.kind,report:x.kind==="nutrition"?{good:"Третий день",observations:"",advice:"Дополнительных рекомендаций нет.",status:"ready",tone:"plain",generatedAt,sourceSignature:x.signature.source}:{assessment:"Третий день",advice:"Совет",trend:"",windowDays:0,status:"ready",generatedAt,sourceSignature:x.signature.source}}))};
+  // A new tab, expired session: just connect Google and the ready response
+  // must be consumed without clicking Exchange or generating a new request.
+  page=await context.newPage();
+  await page.clock.setFixedTime(new Date("2026-12-22T09:00:00+03:00"));
+  await page.goto("http://127.0.0.1:"+server.address().port+"/Diary.html");
   await expect(btn("Статус синхронизации")).toHaveAttribute("data-status","notice");
   await btn("Статус синхронизации").click();await page.waitForFunction(()=>!!window.google?.accounts?.oauth2);
   await btn("Подключить Google снова").click();
-  await expect.poll(()=>reviewRequest?.items?.length??0,{timeout:15000}).toBe(2);
-  expect(reviewRequest.items.map(x=>x.date)).toEqual([thirdDate,thirdDate]);
-  expect(reviewRequest.receipts.length).toBe(4);
-  expect((await page.evaluate(()=>window.testScopes)).at(-1)).toContain("https://www.googleapis.com/auth/drive.file");
-  responseContent={schema:1,kind:"quiet-day-review-response",account,items:reviewRequest.items.map(x=>({id:x.id,date:x.date,kind:x.kind,report:x.kind==="nutrition"?{good:"Третий день",observations:"",advice:"Дополнительных рекомендаций нет.",status:"ready",tone:"plain",generatedAt,sourceSignature:x.signature.source}:{assessment:"Третий день",advice:"Совет",trend:"",windowDays:0,status:"ready",generatedAt,sourceSignature:x.signature.source}}))};
-  await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
   await expect.poll(()=>reviewRequest?.receipts?.length??0,{timeout:40000}).toBe(6);
   expect(reviewRequest.items.length).toBe(0);
+  const third=await read();expect(third.days[thirdDate].dailySummary.good).toBe("Третий день");
+  expect(third.days[thirdDate].activitySummary.assessment).toBe("Третий день");
+  expect((await page.evaluate(()=>window.testScopes)).at(-1)).toContain("https://www.googleapis.com/auth/drive.file");
   if(!await btn("Отключить обмен").isVisible())await btn("Статус синхронизации").click();
   await btn("Отключить обмен").click();await expect(btn("Подключить обмен итогами")).toBeVisible();await expect.poll(()=>reviewRequest.items.length).toBe(0);
  }finally{await context.close();await new Promise(r=>{server.close(r);server.closeAllConnections()});}

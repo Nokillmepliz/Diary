@@ -212,7 +212,8 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
         return !!currentBook&&JSON.stringify(makeReviewRequest(currentBook,localToday(),who.id,reviewPrefs(who).managed))===JSON.stringify(request);
       });
       if(current())setReviewStatus((applied?"Получены и синхронизированы итоги: "+applied+". ":"")+
-        (request.items.length?"Ожидают разбора: "+request.items.length+".":"Нет ожидающих итогов."));
+        (request.items.length?"Ожидают разбора: "+request.items.length+". ":"Нет ожидающих итогов. ")+
+        (request.prepared?.length?"Данные для завтрашних итогов обновлены.":""));
     }catch(e){if(current())setReviewStatus((applied?"Итоги сохранены. ":"")+(e instanceof Error?e.message:"Не удалось завершить обмен итогами."));}
     finally{reviewRun.current=false}
   }
@@ -250,6 +251,9 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
     setError("");
     onBook(next.book);
     tick(v=>v+1);
+    // On reconnect the verified account/ref is already set. Do not rely on
+    // a timer or on the settings dialog being opened a second time.
+    if(auto&&reviewPrefs(who).enabled&&drive.reviewAllowed)void exchangeReviews();
   }
 
   function detach(localBook: Book | null) {
@@ -280,6 +284,7 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
     if (!drive.valid||configuredClient()!==who.client) { drive.invalidate();auth.current=undefined;setError("Подключить Google снова.");tick(v=>v+1);return; }
     if (!navigator.onLine) { setError("Нет сети. Изменения сохранены на устройстве."); return; }
     run.current = true;
+    let syncCompleted=false;
     setBusy(true);
     setError("");
     try {
@@ -310,6 +315,7 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
       } else {
         transact(who,current=>({ ...current,syncedAt:Date.now() }));
       }
+      syncCompleted=true;
       };
       if (navigator.locks) {
         await navigator.locks.request(journalKey(who),{ifAvailable:true},async lock=>{
@@ -325,6 +331,10 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
           ? e.message : "Нет связи с Диском. Записи остались на устройстве.");
       }
     } finally { run.current = false; setBusy(false); tick(v=>v+1); }
+    // Refresh the pending/prepared snapshot immediately after a successful
+    // ordinary sync, including the last edit of a day. A review-triggered
+    // sync already owns reviewRun and must not start a nested exchange.
+    if(syncCompleted&&auto&&!reviewRun.current&&sameAccount(a.current,who)&&auth.current===drive)await exchangeReviews();
   }
 
   // Same-tab reload only, and the same verified account/config; never import
@@ -416,7 +426,7 @@ export function useDiarySync(onBook: (book: Book | null) => void, auto = false) 
   const reviewReady=!!journal?.syncedAt&&!journal.pending.length&&!conflicts.length&&!busy&&!error&&!storageError;
   useEffect(()=>{
     if(!auto||!reviewEnabled||!account||!reviewAllowed||!online||!reviewReady)return;
-    const check=()=>{if(document.visibilityState==="visible")void exchangeReviews()};
+    const check=()=>{if(document.visibilityState==="visible"&&!run.current)void exchangeReviews()};
     // Re-enter immediately when the ordinary sync finishes, including a reconnect,
     // a reload or the upload of pending local edits. No dropped initial check.
     check();const timer=window.setInterval(check,30_000);
