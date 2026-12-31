@@ -31,7 +31,10 @@ function ApproachPanel({ name, values, legacy, onSave }: {
 }) {
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
-  const [keep, setKeep] = useState(true);
+  // A carried-over plan and a manually logged aggregate share the same
+  // legacy field. Never promote an ambiguous total to a performed set.
+  const [adoptedLegacy, setAdoptedLegacy] = useState<string | null>(null);
+  const keep = adoptedLegacy === legacy;
   const input = useRef<HTMLInputElement>(null);
   const prior = /^\d+$/.test(legacy) && Number.isSafeInteger(+legacy) && +legacy > 0 ? +legacy : 0;
   const total = values.reduce((a, b) => a + b, 0);
@@ -40,23 +43,24 @@ function ApproachPanel({ name, values, legacy, onSave }: {
   const base = !values.length && prior && keep ? [prior] : values;
   const resulting = editing === null ? [...base, number] : values.map((n,i) => i === editing ? number : n);
   const valid = Number.isSafeInteger(number) && number > 0 && Number.isSafeInteger(resulting.reduce((a,b) => a+b,0));
-  function clear() { setDraft(""); setEditing(null); }
+  function clear() { setDraft(""); setEditing(null); setAdoptedLegacy(null); }
   function save() { if (valid && !mismatch && onSave(resulting)) clear(); }
   // An incoming sync can change the list while an editor is open. Don't keep
   // an index referring to a different approach after that change.
   const version = values.join(",");
   useEffect(() => { if (editing !== null) clear(); }, [version]);
+  useEffect(() => { setAdoptedLegacy(null); }, [legacy, version]);
   return (
     <div className="approach-panel" aria-label={"Подходы упражнения " + name}>
       {mismatch && <p className="approach-note">Сумма подходов ({total}) отличается от сохранённых повторов ({legacy || "—"}). После проверки синхронизации можно восстановить сумму из списка.</p>}
       {mismatch && <button type="button" onClick={() => onSave(values)}>Восстановить сумму</button>}
       {!values.length && prior > 0 && <>
         <label className="approach-legacy">
-          <input type="checkbox" checked={keep} onChange={e => setKeep(e.target.checked)} />
+          <input type="checkbox" checked={keep} onChange={e => setAdoptedLegacy(e.target.checked ? legacy : null)} />
           <span>Включить прежние {prior} как первый подход</span>
         </label>
-        <small className="approach-note">Если число было только планом, снимите галочку.</small>
-        {keep && <button type="button" className="approach-convert" onClick={() => onSave([prior])}>Записать как первый подход</button>}
+        <small className="approach-note">Отметьте только если прежние повторы уже выполнены. Иначе запишется лишь новый подход.</small>
+        {keep && <button type="button" className="approach-convert" onClick={() => { if (onSave([prior])) clear(); }}>Записать как первый подход</button>}
       </>}
       {values.length > 0 && (
         <ol className="approach-list">

@@ -1391,7 +1391,7 @@ test("Подходы и общие повторы синхронизируютс
     await connect(pc.page,true,true); await sync(pc.page); await close(pc.page);
     const toggle=p=>btn(p,"Подходы — "+name);
     const input=p=>p.getByRole("spinbutton",{name:name+", повторы подхода",exact:true});
-    await toggle(pc.page).click();await input(pc.page).fill("20");await input(pc.page).press("Enter");
+    await toggle(pc.page).click(); await expect(pc.page.locator(".approach-panel").getByRole("checkbox")).not.toBeChecked(); await pc.page.locator(".approach-panel").getByRole("checkbox").check(); await input(pc.page).fill("20");await input(pc.page).press("Enter");
     await expect(pc.page.getByLabel(name,{exact:true})).toHaveValue("40");
     await sync(pc.page);await close(pc.page);
     await connect(phone.page,true,false);await sync(phone.page);await close(phone.page);

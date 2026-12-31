@@ -569,6 +569,8 @@ test("Подходы добавляются в компактном списке
   await expect(page.getByText("Включить прежние 20 как первый подход")).toBeVisible();
   const panel = page.locator(".approach-panel");
   const count = panel.getByRole("spinbutton");
+  await expect(panel.getByRole("checkbox")).not.toBeChecked();
+  await panel.getByRole("checkbox").check();
   await count.fill("20");
   await panel.getByRole("button",{name:"Добавить",exact:true}).click();
   await expect(repeats(page,name)).toHaveValue("40");
@@ -603,7 +605,7 @@ test("Подходы добавляются в компактном списке
   await expect(toggle).toHaveText("Подходы");
   await expect(done(page,name)).toHaveAttribute("aria-pressed","false");
   await toggle.click();
-  await panel.getByRole("checkbox").uncheck();
+  await expect(panel.getByRole("checkbox")).not.toBeChecked();
   await count.fill("10");
   await count.press("Enter");
   await expect(repeats(page,name)).toHaveValue("10");
@@ -616,3 +618,31 @@ test("Подходы добавляются в компактном списке
   await expect(repeats(page,name)).toHaveValue("");
   expect((await readBook(page)).days["2026-12-18"].exerciseSets).toBeUndefined();
 });
+
+for (const saveFoodFirst of [false, true]) {
+  test("Первый подход нового дня не включает вчерашний план" + (saveFoodFirst ? " после сохранения еды" : ""), async ({ page }) => {
+    const name = "Отжимания";
+    await addExercise(page, name, "35");
+    await done(page, name).click();
+    await page.clock.setFixedTime(new Date("2026-12-19T09:00:00+03:00"));
+    await page.reload();
+    await expect(repeats(page, name)).toHaveValue("35");
+    await expect(done(page, name)).toHaveAttribute("aria-pressed", "false");
+    if (saveFoodFirst) {
+      await page.getByRole("button", { name: "Добавить", exact: true }).click();
+      await page.getByRole("combobox").fill("100 г яблоко");
+      await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+    }
+    const toggle = page.getByRole("button", { name: "Подходы — " + name, exact: true });
+    await toggle.click();
+    const panel = page.locator(".approach-panel");
+    const count = panel.getByRole("spinbutton");
+    await expect(panel.getByRole("checkbox")).not.toBeChecked();
+    await expect(repeats(page, name)).toHaveValue("35");
+    await count.fill("10");
+    await count.press("Enter");
+    await expect(repeats(page, name)).toHaveValue("10");
+    expect((await readBook(page)).days["2026-12-19"].exerciseSets[name]).toEqual([10]);
+    expect((await readBook(page)).days["2026-12-18"].reps[name]).toBe("35");
+  });
+}
